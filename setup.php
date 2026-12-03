@@ -670,7 +670,7 @@ function gexport_prune_files(): void {
 	$whitelist  = isset($manifest['whitelist'])  && is_array($manifest['whitelist'])  ? $manifest['whitelist']  : [];
 
 	$protected = function (string $rel) use ($whitelist): bool {
-		if (strncmp($rel, '.git', 4) === 0 || strncmp($rel, '.md', 3) === 0) {
+		if (str_starts_with($rel, '.git') || str_starts_with($rel, '.md')) {
 			return true;
 		}
 

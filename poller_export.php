@@ -129,7 +129,7 @@ function display_version() {
 	}
 
 	$info = plugin_gexport_version();
-	print 'Cacti Graph Export Poller, Version ' . (isset($info['version']) ? $info['version'] : 'unknown') . ', ' . COPYRIGHT_YEARS . "\n";
+	print 'Cacti Graph Export Poller, Version ' . ($info['version'] ?? 'unknown') . ', ' . COPYRIGHT_YEARS . "\n";
 }
 
 /**
