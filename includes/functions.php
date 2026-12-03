@@ -414,30 +414,29 @@ function export_rsync_execute(&$export, $stExportDir) {
  *                appended.
  */
 function export_rsync_get_message($error_code) {
-	switch ($error_code) {
-		case 0: return __('Success','gexport');
-		case 1: return __('Syntax or usage error','gexport');
-		case 2: return __('Protocol incompatibility','gexport');
-		case 3: return __('Errors selecting input/output files, dirs','gexport');
-		case 4: return __('Requested action not supported: an attempt was made to manipulate 64-bit files on a platform that cannot support them; or an option was specified that is supported by the client and not by the server.','gexport');
-		case 5: return __('Error starting client-server protocol','gexport');
-		case 6: return __('Daemon unable to append to log-file','gexport');
-		case 10: return __('Error in socket I/O','gexport');
-		case 11: return __('Error in file I/O','gexport');
-		case 12: return __('Error in rsync protocol data stream','gexport');
-		case 13: return __('Errors with program diagnostics','gexport');
-		case 14: return __('Error in IPC code','gexport');
-		case 20: return __('Received SIGUSR1 or SIGINT','gexport');
-		case 21: return __('Some error returned by waitpid()','gexport');
-		case 22: return __('Error allocating core memory buffers','gexport');
-		case 23: return __('Partial transfer due to error','gexport');
-		case 24: return __('Partial transfer due to vanished source files','gexport');
-		case 25: return __('The --max-delete limit stopped deletions','gexport');
-		case 30: return __('Timeout in data send/receive','gexport');
-		case 35: return __('Timeout waiting for daemon connection','gexport');
-		default:
-			return __('Unknown error ','gexport') . $error_code;
-	}
+	return match ($error_code) {
+		0 => __('Success','gexport'),
+		1 => __('Syntax or usage error','gexport'),
+		2 => __('Protocol incompatibility','gexport'),
+		3 => __('Errors selecting input/output files, dirs','gexport'),
+		4 => __('Requested action not supported: an attempt was made to manipulate 64-bit files on a platform that cannot support them; or an option was specified that is supported by the client and not by the server.','gexport'),
+		5 => __('Error starting client-server protocol','gexport'),
+		6 => __('Daemon unable to append to log-file','gexport'),
+		10 => __('Error in socket I/O','gexport'),
+		11 => __('Error in file I/O','gexport'),
+		12 => __('Error in rsync protocol data stream','gexport'),
+		13 => __('Errors with program diagnostics','gexport'),
+		14 => __('Error in IPC code','gexport'),
+		20 => __('Received SIGUSR1 or SIGINT','gexport'),
+		21 => __('Some error returned by waitpid()','gexport'),
+		22 => __('Error allocating core memory buffers','gexport'),
+		23 => __('Partial transfer due to error','gexport'),
+		24 => __('Partial transfer due to vanished source files','gexport'),
+		25 => __('The --max-delete limit stopped deletions','gexport'),
+		30 => __('Timeout in data send/receive','gexport'),
+		35 => __('Timeout waiting for daemon connection','gexport'),
+		default => __('Unknown error ','gexport') . $error_code,
+	};
 }
 
 /**
@@ -511,36 +510,35 @@ function export_scp_execute(&$export, $stExportDir) {
  *                appended.
  */
 function export_scp_get_message($error_code) {
-	switch ($error_code) {
-		case 0: return __('Operation was successful', 'gexport');
-		case 1: return __('General error in file copy', 'gexport');
-		case 2: return __('Destination is not directory, but it should be', 'gexport');
-		case 3: return __('Maximum symlink level exceeded', 'gexport');
-		case 4: return __('Connecting to host failed.', 'gexport');
-		case 5: return __('Connection broken', 'gexport');
-		case 6: return __('File does not exist', 'gexport');
-		case 7: return __('No permission to access file.', 'gexport');
-		case 8: return __('General error in sftp protocol', 'gexport');
-		case 9: return __('File transfer protocol mismatch', 'gexport');
-		case 10: return __('No file matches a given criteria', 'gexport');
-		case 65: return __('Host not allowed to connect', 'gexport');
-		case 66: return __('General error in ssh protocol', 'gexport');
-		case 67: return __('Key exchange failed', 'gexport');
-		case 68: return __('Reserved', 'gexport');
-		case 69: return __('MAC error', 'gexport');
-		case 70: return __('Compression error', 'gexport');
-		case 71: return __('Service not available', 'gexport');
-		case 72: return __('Protocol version not supported', 'gexport');
-		case 73: return __('Host key not verifiable', 'gexport');
-		case 74: return __('Connection failed', 'gexport');
-		case 75: return __('Disconnected by application', 'gexport');
-		case 76: return __('Too many connections', 'gexport');
-		case 77: return __('Authentication cancelled by user', 'gexport');
-		case 78: return __('No more authentication methods available', 'gexport');
-		case 79: return __('Invalid user name', 'gexport');
-		default:
-			return __('Unknown error ', 'gexport') . $error_code;
-	}
+	return match ($error_code) {
+		0 => __('Operation was successful', 'gexport'),
+		1 => __('General error in file copy', 'gexport'),
+		2 => __('Destination is not directory, but it should be', 'gexport'),
+		3 => __('Maximum symlink level exceeded', 'gexport'),
+		4 => __('Connecting to host failed.', 'gexport'),
+		5 => __('Connection broken', 'gexport'),
+		6 => __('File does not exist', 'gexport'),
+		7 => __('No permission to access file.', 'gexport'),
+		8 => __('General error in sftp protocol', 'gexport'),
+		9 => __('File transfer protocol mismatch', 'gexport'),
+		10 => __('No file matches a given criteria', 'gexport'),
+		65 => __('Host not allowed to connect', 'gexport'),
+		66 => __('General error in ssh protocol', 'gexport'),
+		67 => __('Key exchange failed', 'gexport'),
+		68 => __('Reserved', 'gexport'),
+		69 => __('MAC error', 'gexport'),
+		70 => __('Compression error', 'gexport'),
+		71 => __('Service not available', 'gexport'),
+		72 => __('Protocol version not supported', 'gexport'),
+		73 => __('Host key not verifiable', 'gexport'),
+		74 => __('Connection failed', 'gexport'),
+		75 => __('Disconnected by application', 'gexport'),
+		76 => __('Too many connections', 'gexport'),
+		77 => __('Authentication cancelled by user', 'gexport'),
+		78 => __('No more authentication methods available', 'gexport'),
+		79 => __('Invalid user name', 'gexport'),
+		default => __('Unknown error ', 'gexport') . $error_code,
+	};
 }
 /**
  * A wrapper function that reduces clutter in the run_export function.
@@ -632,7 +630,7 @@ function config_export_stats(&$export, $exported) {
  * @return never This function always terminates script execution via
  *               exit and therefore never returns.
  */
-function export_fatal(&$export, $stMessage) {
+function export_fatal(&$export, $stMessage): never {
 	export_recordlog('FATAL ERROR: ' . $stMessage, POLLER_VERBOSITY_NONE);
 
 	// insert poller stats into the settings table
@@ -885,8 +883,8 @@ function check_system_paths(&$export, $export_path) {
 		'program files'];
 
 	foreach ($system_paths as $system_path) {
-		if (substr($system_path, 0, 1) == '/') {
-			if ($system_path == substr($export_path, 0, strlen($system_path))) {
+		if (str_starts_with($system_path, '/')) {
+			if (str_starts_with($export_path, $system_path)) {
 				export_fatal($export, "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.");
 			}
 		} elseif (substr_count(strtolower($export_path), strtolower($system_path)) > 0) {
@@ -921,7 +919,7 @@ function gexport_get_tree_hosts($tree_ids) {
 		return '';
 	}
 
-	return implode(',', array_map('intval', array_column($rows, 'host_id')));
+	return implode(',', array_map(intval(...), array_column($rows, 'host_id')));
 }
 
 /**
