@@ -576,8 +576,8 @@ msgid "FTP"
 msgstr "FTP"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -776,7 +776,7 @@ msgstr "Sula Uhla Lwemibhalo"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "Maka leli Bhokisi lokumaka uma ufisa ukuthi lokhu Kuthunyelwa Kwegrafu kusule uhla lwemibhalo lokugcina ngaphambi kokulugcwalisa."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "Inkomba Yokukhipha"
 
@@ -784,7 +784,7 @@ msgstr "Inkomba Yokukhipha"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "Lona umkhombandlela, kungaba ohlelweni lwasendaweni noma ohlelweni olukude, ozoqukatha idatha ethunyelwe ngaphandle."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "Uhla Lwemibhalo Lwesikhashana Lwasendaweni"
 
@@ -804,7 +804,7 @@ msgstr "Hlanza ifolda ekude"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "Maka lokhu uma ufuna ukususa noma yimaphi amafayela akhona kuhla lwemibhalo olukude lwe-FTP. Le nketho isetshenziswa kuphela uma kusetshenziswa imisebenzi ye-ftp eyakhelwe ngaphakathi ye-PHP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "Umsingathi Okude"
 
@@ -828,7 +828,7 @@ msgstr "Sebenzisa imodi engenzi lutho"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "Maka lokhu uma ufuna ukuxhuma kumodi ye-passive kuseva ye-FTP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "Umsebenzisi"
 
@@ -864,3 +864,18 @@ msgstr "(Hlela)"
 msgid "Actions"
 msgstr "Izenzo"
 
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
