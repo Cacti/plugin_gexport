@@ -150,6 +150,43 @@ it('limits the navigation to the selected trees', function () {
 	expect($GLOBALS['__test_allowed_tree_calls'][0]['sql_where'])->toBe('gt.id IN(3,8)');
 });
 
+it('exports nothing when the tree selection holds no valid id', function () {
+	$export = gexport_test_local_export($this->exportPath, [
+		'export_presentation' => 'tree',
+		'graph_tree'          => 'invalid',
+	]);
+
+	expect(export_graphs($export, $this->exportPath))->toBe(0);
+
+	tree_site_export($export, $this->exportPath);
+
+	expect($GLOBALS['__test_allowed_tree_calls'])->toBeEmpty()
+		->and($GLOBALS['__test_allowed_graph_calls'])->toBeEmpty();
+});
+
+it('exports nothing when the selected sites have no devices', function (string $sites) {
+	gexport_test_mock_db('db_fetch_cell', 'FROM host WHERE site_id', '');
+
+	$export = gexport_test_local_export($this->exportPath, ['graph_site' => $sites]);
+
+	expect(export_graphs($export, $this->exportPath))->toBe(0)
+		->and($GLOBALS['__test_allowed_graph_calls'])->toBeEmpty();
+})->with([
+	'selected sites' => ['5'],
+	'All Sites'      => ['0'],
+	'no valid site'  => ['invalid'],
+]);
+
+it('limits a site export to the devices of the selected sites', function () {
+	gexport_test_mock_db('db_fetch_cell', 'WHERE site_id IN(5)', '10,11');
+
+	$export = gexport_test_local_export($this->exportPath, ['graph_site' => '5']);
+
+	export_graphs($export, $this->exportPath);
+
+	expect($GLOBALS['__test_allowed_graph_calls'][0]['sql_where'])->toBe('gl.host_id IN(10,11)');
+});
+
 it('finishes the graph page when the graph has no RRAs', function () {
 	mkdir($this->exportPath . '/graphs', 0777, true);
 

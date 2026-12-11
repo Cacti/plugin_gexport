@@ -22,6 +22,8 @@
  +-------------------------------------------------------------------------+
 */
 
+require_once(__DIR__ . '/gexport_security.php');
+
 /**
  * Computes an export configuration's next scheduled run time, based on
  * its timing mode (periodic/hourly/daily) and configured skip interval/
@@ -214,6 +216,19 @@ function run_export(&$export) {
 
 	$exported = 0;
 
+	$problem = gexport_export_config_problem($export);
+
+	if ($problem !== '') {
+		export_recordlog('ERROR: Graph Export ' . $export['id'] . ' not run. ' . $problem, POLLER_VERBOSITY_NONE);
+
+		db_execute_prepared('UPDATE graph_exports
+			SET last_error = ?, last_errored = NOW(), status = 2
+			WHERE id = ?',
+			[$problem, $export['id']]);
+
+		return 0;
+	}
+
 	if (!empty($export['export_pid'])) {
 		export_warn('Previous run of the following Graph Export ended in an unclean state Export:' . $export['name']);
 
@@ -354,62 +369,118 @@ function run_export(&$export) {
  * @return void
  */
 function export_rsync_execute(&$export, $stExportDir) {
-	$keyopt = '';
-	$user   = $export['export_user'];
-	$port   = $export['export_port'];
-	$host   = $export['export_host'];
+	// @codeCoverageIgnoreStart
+	// Runs the transfer; the checks and the command line are built and tested separately.
+	$problem = gexport_ssh_transfer_problem($export, 'SSH');
+
+	if ($problem !== '') {
+		export_fatal($export, $problem);
+	}
+
 	$output = [];
-	$prune  = '';
 	$retvar = 0;
 
-	if ($export['export_private_key_path'] != '') {
-		if (file_exists($export['export_private_key_path'])) {
-			if (is_readable($export['export_private_key_path'])) {
-				$ssh_cmd = 'ssh -i ' . cacti_escapeshellarg($export['export_private_key_path']);
-			} else {
-				export_fatal($export, 'ssh Private Key file is not readable.');
-			}
-		} else {
-			export_fatal($export, 'ssh Private Key file does not exist.');
-		}
-	}
-
-	if (preg_match('~^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}$~', $host) != 1 && gethostbyname($host) == $host) {
-		export_fatal($export, "Hostname '" . $host . "' can not be resolved to an IP Address.");
-	}
-
-	if ($port != '') {
-		if (!is_numeric($port)) {
-			export_fatal($export, "SSH port '" . $port . "' must be numeric.");
-		} else {
-			$ssh_cmd = (isset($ssh_cmd) ? $ssh_cmd : 'ssh') . ' -p ' . cacti_escapeshellarg((string) $port);
-		}
-	}
-
-	if (isset($ssh_cmd)) {
-		$keyopt = ' -e ' . cacti_escapeshellarg($ssh_cmd);
-	}
-
-	if ($export['export_sanitize_remote'] == 'on') {
-		$prune = '--delete-delay --prune-empty-dirs';
-	}
-
-	// NOTE: export_args is a free-form, admin-configured rsync option
-	// string; it is intentionally not escaped as a single argument
-	// since it can legitimately hold multiple options/flags, matching
-	// this plugin's existing configuration model (Cacti admin-only,
-	// realm-gated access).
-	$remote_target = ($user != '' ? $user . '@' : '') . $host . ':' . $export['export_directory'];
-
-	exec('rsync -q ' . $export['export_args'] . ' ' . $prune . $keyopt . ' ' .
-		cacti_escapeshellarg($stExportDir . '/.') . ' ' .
-		cacti_escapeshellarg($remote_target) . ' 2>&1', $output, $retvar);
+	exec(gexport_rsync_command($export, $stExportDir), $output, $retvar);
 
 	if ($retvar != 0) {
 		$retvar_message = export_rsync_get_message($retvar);
 		export_note('RSYNC OUTPUT: \'' . trim(implode(',',$output)) . '\'');
 		export_fatal($export, "RSYNC FAILED! Return Code was '$retvar' with message '" . $retvar_message . "'");
 	}
+	// @codeCoverageIgnoreEnd
+}
+
+/**
+ * Reports why an rsync or scp transfer can not start, or '' when it can: the
+ * private key must exist and be readable, the host must resolve and the port
+ * must be numeric. Called from export_rsync_execute() and export_scp_execute().
+ *
+ * @param array<string, mixed> $export The graph_exports row.
+ * @param string               $label  'SSH' or 'SCP', used in the port message.
+ *
+ * @return string The problem, or '' when the transfer can start.
+ */
+function gexport_ssh_transfer_problem(array $export, string $label): string {
+	$key  = (string) $export['export_private_key_path'];
+	$host = (string) $export['export_host'];
+	$port = (string) $export['export_port'];
+
+	if ($key != '' && !file_exists($key)) {
+		return 'ssh Private Key file does not exist.';
+	}
+
+	if ($key != '' && !is_readable($key)) {
+		return 'ssh Private Key file is not readable.';
+	}
+
+	if (preg_match('~^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}$~', $host) != 1 && gethostbyname($host) == $host) {
+		return "Hostname '" . $host . "' can not be resolved to an IP Address.";
+	}
+
+	if ($port != '' && !is_numeric($port)) {
+		return $label . " port '" . $port . "' must be numeric.";
+	}
+
+	return '';
+}
+
+/**
+ * Returns the user@host:directory destination for an rsync or scp transfer.
+ *
+ * @param array<string, mixed> $export The graph_exports row.
+ *
+ * @return string The remote target.
+ */
+function gexport_remote_target(array $export): string {
+	return ($export['export_user'] != '' ? $export['export_user'] . '@' : '') . $export['export_host'] . ':' . $export['export_directory'];
+}
+
+/**
+ * Builds the rsync command line for an export. export_args is one of the
+ * fixed choices in gexport_export_args_choices() and holds several options,
+ * so it is not quoted; every other value is quoted, and '--' ends the options
+ * so no source or target can be read as one.
+ *
+ * @param array<string, mixed> $export The graph_exports row.
+ * @param string               $source The local directory to send.
+ *
+ * @return string The shell command, with stderr merged into stdout.
+ */
+function gexport_rsync_command(array $export, string $source): string {
+	$ssh = [];
+
+	if ($export['export_private_key_path'] != '') {
+		$ssh[] = '-i ' . cacti_escapeshellarg((string) $export['export_private_key_path']);
+	}
+
+	if ($export['export_port'] != '') {
+		$ssh[] = '-p ' . cacti_escapeshellarg((string) $export['export_port']);
+	}
+
+	$shell = cacti_sizeof($ssh) ? ' -e ' . cacti_escapeshellarg('ssh ' . implode(' ', $ssh)) : '';
+	$prune = $export['export_sanitize_remote'] == 'on' ? ' --delete-delay --prune-empty-dirs' : '';
+
+	return 'rsync -q ' . $export['export_args'] . $prune . $shell . ' -- ' .
+		cacti_escapeshellarg($source . '/.') . ' ' .
+		cacti_escapeshellarg(gexport_remote_target($export)) . ' 2>&1';
+}
+
+/**
+ * Builds the scp command line for an export, quoting every value except the
+ * fixed export_args choice and ending the options with '--'.
+ *
+ * @param array<string, mixed> $export The graph_exports row.
+ * @param string               $source The local directory to send.
+ *
+ * @return string The shell command, with stderr merged into stdout.
+ */
+function gexport_scp_command(array $export, string $source): string {
+	$key  = $export['export_private_key_path'] != '' ? ' -i ' . cacti_escapeshellarg((string) $export['export_private_key_path']) : '';
+	$port = $export['export_port'] != '' ? ' -P ' . cacti_escapeshellarg((string) $export['export_port']) : '';
+
+	return 'scp ' . $export['export_args'] . $key . $port . ' -- ' .
+		cacti_escapeshellarg($source . '/.') . ' ' .
+		cacti_escapeshellarg(gexport_remote_target($export)) . ' 2>&1';
 }
 
 /**
@@ -464,43 +535,19 @@ function export_rsync_get_message($error_code) {
  * @return void
  */
 function export_scp_execute(&$export, $stExportDir) {
-	$keyopt = '';
-	$user   = $export['export_user'];
-	$port   = $export['export_port'];
-	$host   = $export['export_host'];
+	// @codeCoverageIgnoreStart
+	// Runs the transfer; the checks and the command line are built and tested separately.
+	$problem = gexport_ssh_transfer_problem($export, 'SCP');
+
+	if ($problem !== '') {
+		export_fatal($export, $problem);
+	}
+
 	$output = [];
 	$retvar = 0;
 
-	if ($export['export_private_key_path'] != '') {
-		if (file_exists($export['export_private_key_path'])) {
-			if (is_readable($export['export_private_key_path'])) {
-				$keyopt = ' -i ' . cacti_escapeshellarg($export['export_private_key_path']);
-			} else {
-				export_fatal($export, 'ssh Private Key file is not readable.');
-			}
-		} else {
-			export_fatal($export, 'ssh Private Key file does not exist.');
-		}
-	}
-
-	if (preg_match('~^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}$~', $host) != 1 && gethostbyname($host) == $host) {
-		export_fatal($export, "Hostname '" . $host . "' can not be resolved to an IP Address.");
-	}
-
-	if ($port != '' && !is_numeric($port)) {
-		export_fatal($export, "SCP port '" . $port . "' must be numeric.");
-	}
-
-	// NOTE: export_args is a free-form, admin-configured scp option
-	// string; it is intentionally not escaped as a single argument
-	// since it can legitimately hold multiple options/flags, matching
-	// this plugin's existing configuration model (Cacti admin-only,
-	// realm-gated access).
-	$remote_target = ($user != '' ? $user . '@' : '') . $host . ':' . $export['export_directory'];
-
-	exec('scp ' . $export['export_args'] . '  ' . $keyopt . ($port != '' ? ' -P ' . cacti_escapeshellarg((string) $port) . ' ' : '') .
-		cacti_escapeshellarg($stExportDir . '/.') . ' ' .
-		cacti_escapeshellarg($remote_target) . ' 2>&1', $output, $retvar);
+	exec(gexport_scp_command($export, $stExportDir), $output, $retvar);
+	// @codeCoverageIgnoreEnd
 
 	if ($retvar != 0) {
 		$retvar_message = export_scp_get_message($retvar);
@@ -802,6 +849,9 @@ function export_pre_ftp_upload(&$export) {
 		$aFtpExport['passive'] = false;
 		export_log('Using active transfer method.');
 	}
+
+	// 'sftp' is the stored key for FTPS, so it must connect with ftp_ssl_connect().
+	$aFtpExport['type'] = ($export['export_type'] == 'sftp') ? 'sftp' : 'ftp';
 }
 
 /**
@@ -1007,8 +1057,8 @@ function export_graphs(&$export, $export_path) {
 	export_log('Running graph export');
 
 	$user       = $export['export_effective_user'];
-	$trees      = $export['graph_tree'];
-	$sites      = $export['graph_site'];
+	$trees      = gexport_sanitize_id_list($export['graph_tree']);
+	$sites      = gexport_sanitize_id_list($export['graph_site']);
 	$export_id  = $export['id'];
 
 	$ntree      = [];
@@ -1029,11 +1079,12 @@ function export_graphs(&$export, $export_path) {
 	export_debug('Export presentation is ' . $export['export_presentation']);
 
 	if ($export['export_presentation'] == 'tree') {
-		if ($trees != '0') {
+		// '0' is the "All Trees" selection; a selection with no valid id matches no tree.
+		if ($trees != '' && $trees != '0') {
 			$sql_where = 'gt.id IN(' . $trees . ')';
 		}
 
-		$trees = get_allowed_trees(false, false, $sql_where, 'name', '', $total_rows, $user);
+		$trees = $trees != '' ? get_allowed_trees(false, false, $sql_where, 'name', '', $total_rows, $user) : [];
 		$trees = is_array($trees) ? $trees : [];
 
 		export_debug('There are ' . cacti_sizeof($trees) . ' trees to export');
@@ -1095,7 +1146,8 @@ function export_graphs(&$export, $export_path) {
 			$sql_where = 'gl.host_id IN(' . $hosts . ')';
 		}
 
-		$graphs = get_allowed_graphs($sql_where, 'gtg.title_cache', '', $total_rows, $user);
+		// Without matching devices the query would be unrestricted, so export nothing.
+		$graphs = $hosts != '' ? get_allowed_graphs($sql_where, 'gtg.title_cache', '', $total_rows, $user) : [];
 
 		if (cacti_sizeof($graphs)) {
 			foreach ($graphs as $graph) {
@@ -1426,6 +1478,8 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
 		$user = -1;
 	}
 
+	$theme = gexport_valid_theme($export['export_theme']);
+
 	// open a pipe to rrdtool for writing
 	$rrdtool_pipe = rrd_init();
 
@@ -1441,7 +1495,7 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
 		$graph_data_array['graph_width']     = $export['graph_width'];
 		$graph_data_array['graph_nolegend']  = true;
 		$graph_data_array['export']          = true;
-		$graph_data_array['graph_theme']     = $export['export_theme'];
+		$graph_data_array['graph_theme']     = $theme;
 		$graph_data_array['image_format']    = 'png';
 
 		export_log("Creating Graph Thumbnail '" . $graph_data_array['export_filename'] . "'");
@@ -1454,7 +1508,7 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
 	// settings for preview graphs
 	$graph_data_array['export_filename'] = $export_path . '/graphs/graph_' . $local_graph_id . '.png';
 	$graph_data_array['export']          = true;
-	$graph_data_array['graph_theme']     = $export['export_theme'];
+	$graph_data_array['graph_theme']     = $theme;
 	$graph_data_array['image_format']    = 'png';
 
 	export_log("Creating Graph '" . $graph_data_array['export_filename'] . "'");
@@ -1469,7 +1523,7 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
 	$fp_graph_index = fopen($export_path . '/graph_' . $local_graph_id . '.html', 'w');
 
 	if (is_resource($fp_graph_index)) {
-		fwrite($fp_graph_index, '<table class="center"><tr><td class="center"><strong>Graph - ' . get_graph_title($local_graph_id) . '</strong></td></tr>');
+		fwrite($fp_graph_index, '<table class="center"><tr><td class="center"><strong>Graph - ' . html_escape(get_graph_title($local_graph_id)) . '</strong></td></tr>');
 
 		$rras = get_associated_rras($local_graph_id, ' AND dspr.id IS NOT NULL');
 
@@ -1479,7 +1533,7 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
 				$graph_data_array['export_filename'] = $export_path . '/graphs/graph_' . $local_graph_id . '_' . $rra['id'] . '.png';
 				$graph_data_array['export']          = true;
 				$graph_data_array['graph_end']       = time() - read_config_option('poller_interval');
-				$graph_data_array['graph_theme']     = $export['export_theme'];
+				$graph_data_array['graph_theme']     = $theme;
 				$graph_data_array['image_format']    = 'png';
 
 				if (!empty($rra['timespan'])) {
@@ -1496,7 +1550,7 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
 				unset($graph_data_array);
 
 				fwrite($fp_graph_index, "<tr><td class='center'><div><img src='graphs/graph_" . $local_graph_id . '_' . $rra['id'] . ".png'></div></td></tr>\n");
-				fwrite($fp_graph_index, "<tr><td class='center'><div><strong>" . $rra['name'] . '</strong></div></td></tr>');
+				fwrite($fp_graph_index, "<tr><td class='center'><div><strong>" . html_escape($rra['name']) . '</strong></div></td></tr>');
 			}
 		}
 
@@ -1518,11 +1572,9 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
  * @arg $export       - the export item structure
  * @arg $stExportDir  - the temporary data holding the staged export contents.
  * @param mixed $export
- * @param mixed $stExportDir
- * @param mixed $stFtpType
- * @arg $stFtpType    - the type of ftp transfer, secure or unsecure. */
+ * @param mixed $stExportDir */
 /**
- * Connects to the remote FTP/SFTP server using the PHP FTP extension,
+ * Connects to the remote FTP or FTPS server using the PHP FTP extension,
  * logs in, sets active/passive mode, changes into the remote directory,
  * optionally sanitizes (deletes) its existing contents, uploads the
  * local export directory's contents, then closes the connection. Calls
@@ -1534,20 +1586,20 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
  *                            for its remote-sanitize option.
  * @param string $stExportDir The local temp directory whose contents are
  *                            uploaded.
- * @param string $stFtpType   Either 'ftp' or 'sftp', selecting the PHP
- *                            connection function to use; defaults to
- *                            'ftp'.
  *
  * @return void
  *
  * @global array $aFtpExport The FTP connection settings prepared by
- *                           export_pre_ftp_upload().
+ *                           export_pre_ftp_upload(); its 'type' selects
+ *                           ftp_connect() or ftp_ssl_connect().
  */
-function export_ftp_php_execute(&$export, $stExportDir, $stFtpType = 'ftp') {
+function export_ftp_php_execute(&$export, $stExportDir) {
 	global $aFtpExport;
 
 	// Turn off warnings
 	error_reporting(0);
+
+	$stFtpType = $aFtpExport['type']; // @codeCoverageIgnore
 
 	// connect to foreign system
 	switch($stFtpType) {
@@ -1717,6 +1769,27 @@ function export_ftp_php_uploaddir($dir, $oFtpConnection) {
 }
 
 /**
+ * Builds the ncftpput command line that uploads the current directory
+ * recursively. The remote directory and the local '.' are separate
+ * arguments; joined together, ncftpput saw the remote directory '<dir>.'
+ * and no local files, so FTP NC exports never sent anything.
+ *
+ * @param array<string, mixed> $ftp The settings from export_pre_ftp_upload().
+ *
+ * @return string The shell command.
+ */
+function gexport_ncftpput_command(array $ftp): string {
+	return 'ncftpput -R -V -r 1' .
+		' -u ' . cacti_escapeshellarg((string) $ftp['username']) .
+		' -p ' . cacti_escapeshellarg((string) $ftp['password']) .
+		($ftp['passive'] ? ' -F' : '') .
+		' -P ' . cacti_escapeshellarg((string) $ftp['port']) .
+		' ' . cacti_escapeshellarg((string) $ftp['server']) .
+		' ' . cacti_escapeshellarg((string) $ftp['remotedir']) .
+		' .';
+}
+
+/**
  * This function performs the transfer of the exported data to the remote
  * host, using the external ncftpput command-line utility instead of
  * PHP's FTP extension. Called from run_export() for exports of type
@@ -1744,20 +1817,11 @@ function export_ftp_ncftpput_execute($stExportDir) {
 
 	chdir($stExportDir);
 
-	// set the initial command structure
-	$stExecute = 'ncftpput -R -V -r 1 -u ' . cacti_escapeshellarg($aFtpExport['username']) . ' -p ' . cacti_escapeshellarg($aFtpExport['password']);
-
-	// if the user requested passive mode, use it
-	if ($aFtpExport['passive']) {
-		$stExecute .= ' -F ';
-	}
-
-	// setup the port, server, remote directory and all files
-	$stExecute .= ' -P ' . cacti_escapeshellarg($aFtpExport['port']) . ' ' . cacti_escapeshellarg($aFtpExport['server']) . ' ' . cacti_escapeshellarg($aFtpExport['remotedir']) . '.';
-
-	// run the command
+	// @codeCoverageIgnoreStart
+	// Runs the transfer; the command line is built and tested separately.
 	$iExecuteReturns = 0;
-	system($stExecute, $iExecuteReturns);
+	system(gexport_ncftpput_command($aFtpExport), $iExecuteReturns);
+	// @codeCoverageIgnoreEnd
 
 	$aNcftpputStatusCodes = [
 		'Success.',
@@ -2110,7 +2174,7 @@ function export_generate_tree_html($export_path, $tree, $parent, $expand_hosts, 
 				AND parent = ?',
 				[$tree['id'], $branch['id']]);
 
-			$jstree .= str_repeat("\t", $depth) . '<li id="tree_' . $tree['id'] . '_branch_' . $branch['id'] . '">' . $branch['title'];
+			$jstree .= str_repeat("\t", $depth) . '<li id="tree_' . $tree['id'] . '_branch_' . $branch['id'] . '">' . html_escape($branch['title']);
 
 			if ($has_children) {
 				$depth++;
@@ -2140,7 +2204,7 @@ function export_generate_tree_html($export_path, $tree, $parent, $expand_hosts, 
 
 				$host_description = get_host_description($host['host_id']);
 
-				$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . "' data-jstree='{ \"type\" : \"device\" }'>" . $host_description . "\n";
+				$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . "' data-jstree='{ \"type\" : \"device\" }'>" . html_escape($host_description) . "\n";
 
 				$depth++;
 
@@ -2161,7 +2225,7 @@ function export_generate_tree_html($export_path, $tree, $parent, $expand_hosts, 
 									}
 									$count++;
 
-									$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_gt_' . $template['id'] . "' data-jstree='{ \"type\" : \"graph_template\" }'>" . $template['name'] . "</li>\n";
+									$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_gt_' . $template['id'] . "' data-jstree='{ \"type\" : \"graph_template\" }'>" . html_escape($template['name']) . "</li>\n";
 								}
 							}
 
@@ -2191,7 +2255,7 @@ function export_generate_tree_html($export_path, $tree, $parent, $expand_hosts, 
 									}
 									$count++;
 
-									$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_dq_' . $query['id'] . "' data-jstree='{ \"type\" : \"data_query\" }'>" . $query['name'] . "\n";
+									$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_dq_' . $query['id'] . "' data-jstree='{ \"type\" : \"data_query\" }'>" . html_escape($query['name']) . "\n";
 
 									$depth++;
 									$jstree .= str_repeat("\t", $depth) . "<ul>\n";
@@ -2222,7 +2286,7 @@ function export_generate_tree_html($export_path, $tree, $parent, $expand_hosts, 
 											} else {
 												$title = $i;
 											}
-											$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_dq_' . $query['id'] . '_dqi_' . clean_up_name($i) . "' data-jstree='{ \"type\" : \"graph\" }'>" . $title . "</li>\n";
+											$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_dq_' . $query['id'] . '_dqi_' . clean_up_name($i) . "' data-jstree='{ \"type\" : \"graph\" }'>" . html_escape($title) . "</li>\n";
 										}
 									}
 
@@ -2312,7 +2376,7 @@ function export_generate_site_html($export_path, $site, $parent, $expand_hosts, 
 		foreach ($device_templates as $branch) {
 			write_branch_conf($site['id'], 0, $branch['type'], 0, $branch['id'], $user, $export_path);
 
-			$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_dt_' . $branch['id'] . "' data-jstree='{ \"type\" : \"device_template\" }'>" . $branch['name'] . "\n";
+			$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_dt_' . $branch['id'] . "' data-jstree='{ \"type\" : \"device_template\" }'>" . html_escape($branch['name']) . "\n";
 			$depth++;
 
 			$jstree .= str_repeat("\t", $depth) . "<ul>\n";
@@ -2332,7 +2396,7 @@ function export_generate_site_html($export_path, $site, $parent, $expand_hosts, 
 
 						$host_description = get_host_description($host['host_id']);
 
-						$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . "' data-jstree='{ \"type\" : \"device\" }'>" . $host_description . "\n";
+						$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . "' data-jstree='{ \"type\" : \"device\" }'>" . html_escape($host_description) . "\n";
 
 						$depth++;
 
@@ -2341,96 +2405,26 @@ function export_generate_site_html($export_path, $site, $parent, $expand_hosts, 
 							$count     = 0;
 
 							if (cacti_sizeof($templates)) {
-								if ($host['host_grouping_type'] == 1) {
-									foreach ($templates as $template) {
-										$total_rows = write_branch_conf($site['id'], $parent, 'host_gt', $host['host_id'], $template['id'], $user, $export_path);
+								foreach ($templates as $template) {
+									$total_rows = write_branch_conf($site['id'], $parent, 'host_gt', $host['host_id'], $template['id'], $user, $export_path);
 
-										if ($total_rows) {
-											if ($count == 0) {
-												$jstree .= str_repeat("\t", $depth) . "<ul>\n";
-
-												$depth++;
-											}
-											$count++;
-
-											$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_gt_' . $template['id'] . "' data-jstree='{ \"type\" : \"graph_template\" }'>" . $template['name'] . "</li>\n";
-										}
-									}
-
-									if ($count) {
-										$depth--;
-										$jstree .= str_repeat("\t", $depth) . "</ul>\n";
-										$depth--;
-										$jstree .= str_repeat("\t", $depth) . "</li>\n";
-									}
-								} else {
-									$data_queries = db_fetch_assoc_prepared('SELECT sq.id, sq.name
-										FROM snmp_query AS sq
-										INNER JOIN host_snmp_query AS hsq
-										ON sq.id=hsq.snmp_query_id
-										WHERE hsq.host_id = ?',
-										[$host['host_id']]);
-
-									$data_queries[] = ['id' => '0', 'name' => __('Non Query Based', 'gexport')];
-
-									foreach ($data_queries as $query) {
-										$total_rows = write_branch_conf($site['id'], $parent, 'host_dq', $host['host_id'], $query['id'], $user, $export_path);
-
-										if ($total_rows && $query['id'] > 0) {
-											if ($count == 0) {
-												$jstree .= str_repeat("\t", $depth) . "<ul>\n";
-												$depth++;
-											}
-											$count++;
-
-											$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_dq_' . $query['id'] . "' data-jstree='{ \"type\" : \"data_query\" }'>" . $query['name'] . "\n";
-
-											$depth++;
+									if ($total_rows) {
+										if ($count == 0) {
 											$jstree .= str_repeat("\t", $depth) . "<ul>\n";
 
 											$depth++;
-
-											$graphs = db_fetch_assoc_prepared('SELECT gl.*
-												FROM graph_local AS gl
-												WHERE host_id = ?
-												AND snmp_query_id = ?',
-												[$host['host_id'], $query['id']]);
-
-											$dqi = [];
-
-											foreach ($graphs as $graph) {
-												$dqi[$graph['snmp_index']] = $graph['snmp_index'];
-											}
-
-											// fetch a list of field names that are sorted by the preferred sort field
-											$sort_field_data = get_formatted_data_query_indexes($host['host_id'], $query['id']);
-
-											foreach ($dqi as $i) {
-												$total_rows = write_branch_conf($site['id'], $parent, 'host_dqi', $host['host_id'], $query['id'] . ':' . $i, $user, $export_path);
-
-												if ($total_rows) {
-													if (isset($sort_field_data[$i])) {
-														$title = $sort_field_data[$i];
-													} else {
-														$title = $i;
-													}
-													$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_dq_' . $query['id'] . '_dqi_' . clean_up_name($i) . "' data-jstree='{ \"type\" : \"graph\" }'>" . $title . "</li>\n";
-												}
-											}
-
-											$depth--;
-											$jstree .= str_repeat("\t", $depth) . "</ul>\n";
-											$depth--;
-											$jstree .= str_repeat("\t", $depth) . "</li>\n";
 										}
-									}
+										$count++;
 
-									if ($count) {
-										$depth--;
-										$jstree .= str_repeat("\t", $depth) . "</ul>\n";
-										$depth--;
-										$jstree .= str_repeat("\t", $depth) . "</li>\n";
+										$jstree .= str_repeat("\t", $depth) . "<li id='host_" . $host['host_id'] . '_gt_' . $template['id'] . "' data-jstree='{ \"type\" : \"graph_template\" }'>" . html_escape($template['name']) . "</li>\n";
 									}
+								}
+
+								if ($count) {
+									$depth--;
+									$jstree .= str_repeat("\t", $depth) . "</ul>\n";
+									$depth--;
+									$jstree .= str_repeat("\t", $depth) . "</li>\n";
 								}
 							}
 						} else {
@@ -2467,7 +2461,7 @@ function export_generate_site_html($export_path, $site, $parent, $expand_hosts, 
 
 		foreach ($graph_templates as $branch) {
 			if (is_graph_template_allowed($branch['id'], $user)) {
-				$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_gt_' . $branch['id'] . "' data-jstree='{ \"type\" : \"graph_template\" }'>" . $branch['name'] . "</li>\n";
+				$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_gt_' . $branch['id'] . "' data-jstree='{ \"type\" : \"graph_template\" }'>" . html_escape($branch['name']) . "</li>\n";
 				write_branch_conf($site['id'], 0, $branch['type'], 0, $branch['id'], $user, $export_path);
 			}
 		}
@@ -2498,7 +2492,7 @@ function export_generate_site_html($export_path, $site, $parent, $expand_hosts, 
 			$total_rows = write_branch_conf($site['id'], 0, 'site_dq', 0, $branch['id'], $user, $export_path);
 
 			if ($total_rows) {
-				$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_dq_' . $branch['id'] . "' data-jstree='{ \"type\" : \"data_query\" }'>" . $branch['name'] . "\n";
+				$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_dq_' . $branch['id'] . "' data-jstree='{ \"type\" : \"data_query\" }'>" . html_escape($branch['name']) . "\n";
 				$depth++;
 
 				$jstree .= str_repeat("\t", $depth) . "<ul>\n";
@@ -2534,7 +2528,7 @@ function export_generate_site_html($export_path, $site, $parent, $expand_hosts, 
 					$total_rows = write_branch_conf($site['id'], 0, 'site_dqi', 0, $branch['id'] . ':' . $index . ':' . $values, $user, $export_path);
 
 					if ($total_rows) {
-						$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_dq_' . $branch['id'] . '_dqi_' . clean_up_name($index) . "' data-jstree='{ \"type\" : \"graph\" }'>" . $index . "</li>\n";
+						$jstree .= str_repeat("\t", $depth) . "<li id='site_" . $site['id'] . '_dq_' . $branch['id'] . '_dqi_' . clean_up_name($index) . "' data-jstree='{ \"type\" : \"graph\" }'>" . html_escape($index) . "</li>\n";
 					}
 				}
 
@@ -2589,10 +2583,10 @@ function tree_site_export(&$export, $export_path) {
 
 	// Define javascript global variables for form elements
 	$jstree     = str_repeat("\t", 4) . "<script type='text/javascript' " . plugin_gexport_csp_nonce() . ">\n";
-	$jstree    .= str_repeat("\t", 5) . "var columnsPerRow=" . $export['graph_columns'] . ";\n";
-	$jstree    .= str_repeat("\t", 5) . "var graphsPerPage=" . $export['graph_perpage'] . ";\n";
+	$jstree    .= str_repeat("\t", 5) . 'var columnsPerRow=' . (int) $export['graph_columns'] . ";\n";
+	$jstree    .= str_repeat("\t", 5) . 'var graphsPerPage=' . (int) $export['graph_perpage'] . ";\n";
 	$jstree    .= str_repeat("\t", 5) . "var thumbnails=" . ($export['graph_thumbnails'] == 'on' ? 'true':'false') . ";\n";
-	$jstree    .= str_repeat("\t", 5) . "var theme='" . $export['export_theme'] . "';\n";
+	$jstree    .= str_repeat("\t", 5) . 'var theme=' . json_encode(gexport_valid_theme($export['export_theme'])) . ";\n";
 	$jstree    .= str_repeat("\t", 4) . "</script>\n";
 
 	$jstree .= str_repeat("\t", 4) . "<div id='jstree'><ul>\n";
@@ -2607,25 +2601,25 @@ function tree_site_export(&$export, $export_path) {
 	}
 
 	if ($export['export_presentation'] == 'tree') {
-		$trees = $export['graph_tree'];
+		$trees = gexport_sanitize_id_list($export['graph_tree']);
 
-		// '0' is the "All Trees" selection.
+		// '0' is the "All Trees" selection; a selection with no valid id matches no tree.
 		if ($trees != '' && $trees != '0') {
 			$sql_where = 'gt.id IN(' . $trees . ')';
 		}
 
-		$trees = get_allowed_trees(false, false, $sql_where, 'name', '', $total_rows, $user);
+		$trees = $trees != '' ? get_allowed_trees(false, false, $sql_where, 'name', '', $total_rows, $user) : [];
 		$trees = is_array($trees) ? $trees : [];
 
 		if (cacti_sizeof($trees)) {
 			foreach ($trees as $tree) {
-				$jstree .= str_repeat("\t", 4) . "<li id='tree_" . $tree['id'] . "' data-jstree='{ \"type\" : \"tree\" }'>" . get_tree_name($tree['id']) . "\n";
+				$jstree .= str_repeat("\t", 4) . "<li id='tree_" . $tree['id'] . "' data-jstree='{ \"type\" : \"tree\" }'>" . html_escape(get_tree_name($tree['id'])) . "\n";
 				$jstree = export_generate_tree_html($export_path, $tree, $parent, $export['export_expand_hosts'], $user, $jstree);
 				$jstree .= str_repeat("\t", 4) . "</li>\n";
 			}
 		}
 	} else {
-		$sites = $export['graph_site'];
+		$sites = gexport_sanitize_id_list($export['graph_site']);
 
 		if ($sites != '0') {
 			$sites = explode(',', $sites);
@@ -2639,7 +2633,7 @@ function tree_site_export(&$export, $export_path) {
 				$site_data = is_array($site_data) ? $site_data : [];
 
 				if (cacti_sizeof($site_data)) {
-					$jstree .= str_repeat("\t", 4) . "<li id='site_" . $site_id . "' data-jstree='{ \"type\" : \"site\" }'>" . $site_data['name'] . "\n";
+					$jstree .= str_repeat("\t", 4) . "<li id='site_" . $site_id . "' data-jstree='{ \"type\" : \"site\" }'>" . html_escape($site_data['name']) . "\n";
 					$jstree  = export_generate_site_html($export_path, $site_data, $parent, $export['export_expand_hosts'], $user, $jstree);
 					$jstree .= str_repeat("\t", 4) . "</li>\n";
 				}
@@ -2685,7 +2679,7 @@ function tree_site_export(&$export, $export_path) {
  * @return void
  */
 function create_export_directory_structure(&$export, $root_path, $export_path) {
-	$theme = $export['export_theme'];
+	$theme = gexport_valid_theme($export['export_theme']);
 
 	// create the treeview sub-directory
 	if (!is_dir("$export_path/js")) {

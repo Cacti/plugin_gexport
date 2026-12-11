@@ -42,6 +42,13 @@ $export_timing = [
 
 set_default_action();
 
+// Saving and the bulk actions change state, and Cacti checks the CSRF token on POST only.
+if (in_array(get_request_var('action'), ['save', 'actions'], true) && !gexport_is_post_request()) {
+	header('Location: gexport.php');
+
+	exit;
+}
+
 switch (get_request_var('action')) {
 	case 'save':
 		export_form_save();
@@ -87,27 +94,23 @@ function export_form_save() {
 	if (isset_request_var('save_component_export')) {
 		$save['id']                      = get_filter_request_var('id');
 		$save['name']                    = form_input_validate(get_nfilter_request_var('name'), 'name', '', false, 3);
-		$save['export_type']             = form_input_validate(get_nfilter_request_var('export_type'), 'export_type', '^local|ftp|scp|sftp|rsync$', false, 3);
+		$save['export_type']             = form_input_validate(get_nfilter_request_var('export_type'), 'export_type', gexport_choice_regex(gexport_export_types()), false, 3);
 
 		$save['enabled']                 = isset_request_var('enabled') ? 'on' : '';
 
-		$save['export_presentation']     = form_input_validate(get_nfilter_request_var('export_presentation'), 'export_presentation', '^preview|tree$', false, 3);
-		$save['export_effective_user']   = form_input_validate(get_nfilter_request_var('export_effective_user'), 'export_effective_user', '', true, 3);
-		$save['export_expand_hosts']     = form_input_validate(get_nfilter_request_var('export_expand_hosts'), 'export_expand_hosts', '^on|off$', false, 3);
+		$save['export_presentation']     = form_input_validate(get_nfilter_request_var('export_presentation'), 'export_presentation', '^(preview|tree)$', false, 3);
+		$save['export_effective_user']   = form_input_validate(get_nfilter_request_var('export_effective_user'), 'export_effective_user', '^[0-9]+$', true, 3);
+		$save['export_expand_hosts']     = form_input_validate(get_nfilter_request_var('export_expand_hosts'), 'export_expand_hosts', '^(on|off)$', false, 3);
 
-		$save['export_theme']            = form_input_validate(get_nfilter_request_var('export_theme'), 'export_theme', '', false, 3);
+		$save['export_theme']            = form_input_validate(get_nfilter_request_var('export_theme'), 'export_theme', '^[A-Za-z0-9_-]+$', false, 3);
 
-		if (isset_request_var('graph_tree')) {
-			$save['graph_tree'] = form_input_validate(implode(',', get_nfilter_request_var('graph_tree')), 'graph_tree', '', true, 3);
-		} else {
-			$save['graph_tree'] = '';
+		if (gexport_valid_theme($save['export_theme']) !== $save['export_theme']) {
+			raise_message(3);
+			$_SESSION['sess_error_fields']['export_theme'] = 'export_theme';
 		}
 
-		if (isset_request_var('graph_site')) {
-			$save['graph_site'] = form_input_validate(implode(',', get_nfilter_request_var('graph_site')), 'graph_site', '', true, 3);
-		} else {
-			$save['graph_site'] = '';
-		}
+		$save['graph_tree']              = isset_request_var('graph_tree') ? gexport_sanitize_id_list(get_nfilter_request_var('graph_tree')) : '';
+		$save['graph_site']              = isset_request_var('graph_site') ? gexport_sanitize_id_list(get_nfilter_request_var('graph_site')) : '';
 
 		$save['graph_width']             = form_input_validate(get_nfilter_request_var('graph_width'), 'graph_width', '^[0-9]+$', false, 3);
 		$save['graph_height']            = form_input_validate(get_nfilter_request_var('graph_height'), 'graph_height', '^[0-9]+$', false, 3);
@@ -116,27 +119,44 @@ function export_form_save() {
 		$save['graph_columns']           = form_input_validate(get_nfilter_request_var('graph_columns'), 'graph_columns', '^[0-9]+$', false, 3);
 		$save['graph_max']               = form_input_validate(get_nfilter_request_var('graph_max'), 'graph_max', '^[0-9]+$', false, 3);
 
-		$save['export_args']             = form_input_validate(get_nfilter_request_var('export_args'), 'export_args', '', false, 3);
+		$save['export_args']             = form_input_validate(get_nfilter_request_var('export_args'), 'export_args', gexport_choice_regex(array_keys(gexport_export_args_choices())), false, 3);
 		$save['export_clear']            = isset_request_var('export_clear') ? 'on' : '';
 		$save['export_thumbs']           = isset_request_var('export_thumbs') ? 'on' : '';
 		$save['export_directory']        = form_input_validate(get_nfilter_request_var('export_directory'), 'export_directory', '', false, 3);
 		$save['export_temp_directory']   = form_input_validate(get_nfilter_request_var('export_temp_directory'), 'export_temp_directory', '', false, 3);
-		$save['export_timing']           = form_input_validate(get_nfilter_request_var('export_timing'), 'export_timing', '^periodic|hourly|daily$', false, 3);
+		$save['export_timing']           = form_input_validate(get_nfilter_request_var('export_timing'), 'export_timing', '^(periodic|hourly|daily)$', false, 3);
 		$save['export_threads']          = form_input_validate(get_nfilter_request_var('export_threads'), 'export_threads', '^[0-9]+$', false, 3);
 		$save['export_skip']             = form_input_validate(get_nfilter_request_var('export_skip'), 'export_skip', '^[0-9]+$', false, 3);
-		$save['export_hourly']           = form_input_validate(get_nfilter_request_var('export_hourly'), 'export_hourly', '^[0-9]+$', false, 3);
-		$save['export_daily']            = form_input_validate(get_nfilter_request_var('export_daily'), 'export_daily', '^[0-9]+:[0-9]+$', false, 3);
+		$save['export_hourly']           = form_input_validate(get_nfilter_request_var('export_hourly'), 'export_hourly', '^[0-5]?[0-9]$', false, 3);
+		$save['export_daily']            = form_input_validate(get_nfilter_request_var('export_daily'), 'export_daily', '^([01]?[0-9]|2[0-3]):[0-5][0-9]$', false, 3);
 
 		$save['export_sanitize_remote']  = isset_request_var('export_sanitize_remote') ? 'on' : '';
 
-		$save['export_host']             = form_input_validate(get_nfilter_request_var('export_host'), 'export_host', '', true, 3);
+		// A leading '-' would be read as an rsync, scp or ncftpput option.
+		$save['export_host']             = form_input_validate(get_nfilter_request_var('export_host'), 'export_host', gexport_host_regex(), true, 3);
 		$save['export_port']             = form_input_validate(get_nfilter_request_var('export_port'), 'export_port', '^[0-9]+$', true, 3);
 
 		$save['export_passive']          = isset_request_var('export_passive') ? 'on' : '';
 
-		$save['export_user']             = form_input_validate(get_nfilter_request_var('export_user'), 'export_user', '', true, 3);
-		$save['export_password']         = form_input_validate(get_nfilter_request_var('export_password'), 'export_password', '', true, 3);
+		$save['export_user']             = form_input_validate(get_nfilter_request_var('export_user'), 'export_user', '^[^\s-][^\s]*$', true, 3);
+
+		// Same rule as the pre-run check, which also refuses control characters.
+		if (!gexport_remote_value_is_safe($save['export_user'])) {
+			raise_message(3);
+			$_SESSION['sess_error_fields']['export_user'] = 'export_user';
+		}
+		$save['export_password']         = form_input_validate(gexport_submitted_password((int) $save['id']), 'export_password', '', true, 3);
 		$save['export_private_key_path'] = form_input_validate(get_nfilter_request_var('export_private_key_path'), 'export_private_key_path', '', true, 3);
+
+		if (!gexport_remote_value_is_safe($save['export_directory'])) {
+			raise_message(3);
+			$_SESSION['sess_error_fields']['export_directory'] = 'export_directory';
+		}
+
+		if (!gexport_remote_value_is_safe($save['export_temp_directory'])) {
+			raise_message(3);
+			$_SESSION['sess_error_fields']['export_temp_directory'] = 'export_temp_directory';
+		}
 
 		// determine the start time
 		$next_start         = gexport_calc_next_start($save);
@@ -292,7 +312,7 @@ function export_form_actions() {
 			input_validate_input_number($matches[1]);
 			// ====================================================
 
-			$export_list .= '<li>' . db_fetch_cell_prepared('SELECT name FROM graph_exports WHERE id = ?', [$matches[1]]) . '</li>';
+			$export_list .= '<li>' . html_escape((string) db_fetch_cell_prepared('SELECT name FROM graph_exports WHERE id = ?', [$matches[1]])) . '</li>';
 			$export_array[] = $matches[1];
 		}
 	}
@@ -459,7 +479,7 @@ function export_edit() {
 		if (empty($export)) {
 			$header_label = __('Graph Export Definition [new]', 'gexport');
 		} else {
-			$header_label = __('Graph Export Definition [edit: %s]', $export['name'], 'gexport');
+			$header_label = sprintf(__('Graph Export Definition [edit: %s]', 'gexport'), html_escape($export['name']));
 		}
 	} else {
 		$header_label = __('Graph Export Definition [new]', 'gexport');
@@ -1029,45 +1049,49 @@ function gexport() {
 			}
 
 			if ($export['export_presentation'] == 'preview') {
-				if ($export['graph_site'] == '0') {
+				$site_ids = gexport_sanitize_id_list($export['graph_site']);
+
+				if ($site_ids == '0') {
 					form_selectable_cell(__('All Sites', 'gexport'), $export['id'], '', 'text-align:right');
 				} else {
-					if ($export['graph_site'] != '') {
-						$sites = db_fetch_cell('SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR ", ") FROM sites WHERE id IN(' . $export['graph_site'] . ')');
+					if ($site_ids != '') {
+						$sites = db_fetch_cell('SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR ", ") FROM sites WHERE id IN(' . $site_ids . ')');
 					} else {
 						$sites = '';
 					}
-					form_selectable_cell($sites, $export['id'], '', 'text-align:right');
+					form_selectable_ecell($sites, $export['id'], '', 'text-align:right');
 				}
 			} else {
-				if ($export['graph_tree'] == '0') {
+				$tree_ids = gexport_sanitize_id_list($export['graph_tree']);
+
+				if ($tree_ids == '0') {
 					form_selectable_cell(__('All Trees', 'gexport'), $export['id'], '', 'text-align:right');
 				} else {
-					if ($export['graph_tree'] != '') {
-						$trees = db_fetch_cell('SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR ", ") FROM graph_tree WHERE id IN(' . $export['graph_tree'] . ')');
+					if ($tree_ids != '') {
+						$trees = db_fetch_cell('SELECT GROUP_CONCAT(name ORDER BY name SEPARATOR ", ") FROM graph_tree WHERE id IN(' . $tree_ids . ')');
 					} else {
 						$trees = '';
 					}
-					form_selectable_cell($trees, $export['id'], '', 'text-align:right');
+					form_selectable_ecell($trees, $export['id'], '', 'text-align:right');
 				}
 			}
 
-			form_selectable_cell($export['export_effective_user'] == 0 ? __('N/A', 'gexport') : $user, $export['id'], '', 'text-align:right');
+			form_selectable_cell($export['export_effective_user'] == 0 ? __('N/A', 'gexport') : html_escape((string) $user), $export['id'], '', 'text-align:right');
 
 			if ($export['last_started'] != '0000-00-00 00:00:00') {
 				form_selectable_cell(round($export['last_runtime'],2) . ' ' . __('Sec', 'gexport'), $export['id'], '', 'text-align:right');
 				form_selectable_cell(number_format_i18n($export['total_graphs']), $export['id'], '', 'text-align:right');
 				form_selectable_cell(substr($export['last_started'], 5, 11), $export['id'], '', 'text-align:right');
-
-				if ($export['last_errored'] != '0000-00-00 00:00:00') {
-					form_selectable_cell(substr($export['last_errored'], 5, 11), $export['id'], '', 'text-align:right', $export['last_error']);
-				} else {
-					form_selectable_cell(__('Never', 'gexport'), $export['id'], '', 'text-align:right');
-				}
 			} else {
 				form_selectable_cell(__('N/A', 'gexport'), $export['id'], '', 'text-align:right');
 				form_selectable_cell(__('N/A', 'gexport'), $export['id'], '', 'text-align:right');
 				form_selectable_cell(__('Never', 'gexport'), $export['id'], '', 'text-align:right');
+			}
+
+			// A definition refused before its first run has an error but no start time.
+			if ($export['last_errored'] != '0000-00-00 00:00:00') {
+				form_selectable_cell(substr($export['last_errored'], 5, 11), $export['id'], '', 'text-align:right', html_escape((string) $export['last_error']));
+			} else {
 				form_selectable_cell(__('Never', 'gexport'), $export['id'], '', 'text-align:right');
 			}
 

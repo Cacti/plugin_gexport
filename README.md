@@ -38,15 +38,19 @@ functionality that was removed from the Core of Cacti.
 Allows you to Export Cacti Graphs, Graph Tree's and Sites.  Multiple Graph
 Exports can be performed each impersonating a different users permissions. Graph
 Export contents can be transferred to remote sites using the Export Method
-choices Local, FTP, FTP NC, SFTP, RSYNC, and SCP.
+choices Local, FTP, FTP NC, FTPS (FTP over TLS), RSYNC, and SCP.
 
 ## Requirements
 
 Requirements depend on the Export Method chosen:
 
-* FTP and SFTP use PHP's built-in FTP functions, so the PHP `ftp` extension is
-  required.  SFTP additionally needs `ftp_ssl_connect()`, which requires PHP
-  built with OpenSSL support
+* FTP and FTPS use PHP's built-in FTP functions, so the PHP `ftp` extension is
+  required.  FTPS additionally needs `ftp_ssl_connect()`, which requires PHP
+  built with OpenSSL support.  Before 3.0 this method was labelled "SFTP" and
+  sent everything as plain FTP; existing exports keep the setting and now use
+  TLS.  PHP's FTP extension does not verify the server's certificate or host
+  name, so FTPS protects against passive eavesdropping only.  Use SCP or RSYNC
+  with a known SSH host key where an on-path attacker is a concern
 * FTP NC runs `ncftpput` and is not available on Windows
 * RSYNC and SCP run the `rsync` and `scp` binaries, which must be installed
   and in the poller's path
@@ -79,6 +83,12 @@ and using which user.
 Exports are managed under **Utilities -> Graph Exports**.  Access requires the
 **Export Cacti Graphs Settings** realm, which is also granted to the General
 Administration role.
+
+> **Security:** treat the Export Cacti Graphs Settings realm as an
+> administrator permission.  A user with it can export the graphs of any Cacti
+> user, including administrators, write the export into any directory the
+> poller user can write to, empty that directory with Clear Directory, and send
+> the export to any remote host.  Grant it only to Cacti administrators.
 
 Scheduled exports run from the poller's `poller_bottom` hook at the end of each
 polling cycle.  To run them by hand, use `poller_export.php`:
