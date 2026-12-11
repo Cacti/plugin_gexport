@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:13-0400\nPO-Revision-Date: 2026-11-26 10:49+0000\nLast-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\nLanguage-Team: German <https://translate.cacti.net/projects/cacti/gexport/de/>\nLanguage: de-DE\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-10-07 16:13-0400\n"
+"PO-Revision-Date: 2026-11-26 10:49+0000\n"
+"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"Language-Team: German <https://translate.cacti.net/projects/cacti/gexport/de/>\n"
+"Language: de-DE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: gexport.php
 msgid "Delete"
@@ -565,8 +577,8 @@ msgid "FTP"
 msgstr "FTP"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -765,7 +777,7 @@ msgstr "Verzeichnis leeren"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "Aktivieren Sie dieses Kontrollkästchen, wenn dieser Grafik-Export das Zielverzeichnis vor dem Befüllen leeren soll."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "Exportverzeichnis"
 
@@ -773,7 +785,7 @@ msgstr "Exportverzeichnis"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "Dies ist das Verzeichnis, entweder auf dem lokalen System oder auf dem entfernten System, das die exportierten Daten enthält."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "Lokales Scratch-Verzeichnis"
 
@@ -793,7 +805,7 @@ msgstr "Remote-Verzeichnis desinfizieren"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "Aktivieren Sie dies, wenn Sie vorhandene Dateien im FTP-Remote-Verzeichnis löschen möchten. Diese Option wird nur verwendet, wenn Sie die in PHP integrierten FTP-Funktionen verwenden."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "Entfernter Host"
 
@@ -817,7 +829,7 @@ msgstr "Passivmodus verwenden"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "Aktivieren Sie dies, wenn Sie sich im passiven Modus mit dem FTP-Server verbinden möchten."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "Benutzer"
 
@@ -852,3 +864,19 @@ msgstr "(Verändern)"
 #: setup.php
 msgid "Actions"
 msgstr "Aktionen"
+
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
