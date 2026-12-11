@@ -41,3 +41,12 @@ it('escapes the bulk action before writing it back into a hidden field', functio
 		'<input type=\'hidden\' name=\'drp_action\' value=\'" . html_escape($bulk_action) . "\'>'
 	);
 });
+
+it('asks to enable for the Enable action and to disable for the Disable action', function () use ($contents) {
+	expect($contents)->toMatch("/bulk_action === '2'\) \{ \/\/ enable\s+print .*?to enable the following/s")
+		->and($contents)->toMatch("/bulk_action === '3'\) \{ \/\/ disable\s+print .*?to disable the following/s");
+});
+
+it('closes every confirmation submit button with a matching tag', function () use ($contents) {
+	expect($contents)->not->toContain("<input type='submit'");
+});

@@ -84,6 +84,7 @@ $GLOBALS['__test_db_fixtures'] = array();
 $GLOBALS['__test_allowed_trees'] = [];
 $GLOBALS['__test_allowed_graphs'] = [];
 $GLOBALS['__test_allowed_graph_calls'] = [];
+$GLOBALS['__test_allowed_tree_calls'] = [];
 
 if (!function_exists('gexport_test_mock_db')) {
 	function gexport_test_mock_db($fn, $match, $result) {
@@ -313,7 +314,14 @@ if (!function_exists('html_escape')) {
 }
 
 if (!function_exists('__')) {
-	function __($text, $domain = '') {
+	// Like Cacti: the last argument is the text domain and any others fill the format.
+	function __($text, ...$args) {
+		if (count($args) > 1) {
+			array_pop($args);
+
+			return vsprintf($text, $args);
+		}
+
 		return $text;
 	}
 }
@@ -333,7 +341,120 @@ if (!function_exists('cacti_log')) {
 
 if (!function_exists('get_allowed_trees')) {
 	function get_allowed_trees($edit = false, $return_sql = false, $sql_where = '', $sql_order = 'name', $sql_limit = '', &$total_rows = 0, $user_id = 0) {
+		$GLOBALS['__test_allowed_tree_calls'][] = [
+			'sql_where' => $sql_where,
+			'user_id'   => $user_id,
+		];
+
 		return $GLOBALS['__test_allowed_trees'];
+	}
+}
+
+/*
+ * RRDtool graphing stubs for export_graph_files(): each graph request is
+ * recorded so tests can see which files were asked for.
+ */
+$GLOBALS['__test_rrd_graphs'] = [];
+$GLOBALS['__test_graph_rras'] = [];
+
+if (!function_exists('rrd_init')) {
+	function rrd_init($output_to_term = true) {
+		return false;
+	}
+}
+
+if (!function_exists('rrd_close')) {
+	function rrd_close($rrdtool_pipe) {
+	}
+}
+
+if (!function_exists('rrdtool_function_graph')) {
+	function rrdtool_function_graph($local_graph_id, $rra_id, $graph_data_array, $rrdtool_pipe = false, &$xport_meta = [], $user = 0) {
+		$GLOBALS['__test_rrd_graphs'][] = [
+			'file'  => $graph_data_array['export_filename'],
+			'theme' => $graph_data_array['graph_theme'] ?? '',
+		];
+
+		return true;
+	}
+}
+
+if (!function_exists('get_graph_title')) {
+	function get_graph_title($local_graph_id = 0) {
+		return $GLOBALS['__test_graph_title'] ?? 'Graph ' . $local_graph_id;
+	}
+}
+
+if (!function_exists('get_associated_rras')) {
+	function get_associated_rras($local_graph_id, $sql_where = '') {
+		return $GLOBALS['__test_graph_rras'];
+	}
+}
+
+/*
+ * Permission and data query helpers used while building the exported tree and
+ * site navigation. Everything is allowed unless a test says otherwise.
+ */
+$GLOBALS['__test_graph_templates'] = [];
+$GLOBALS['__test_dq_indexes']      = [];
+
+if (!function_exists('is_device_allowed')) {
+	function is_device_allowed($host_id, $user = 0) {
+		return true;
+	}
+}
+
+if (!function_exists('is_graph_allowed')) {
+	function is_graph_allowed($local_graph_id, $user = 0) {
+		return true;
+	}
+}
+
+if (!function_exists('is_graph_template_allowed')) {
+	function is_graph_template_allowed($graph_template_id, $user = 0) {
+		return true;
+	}
+}
+
+if (!function_exists('get_allowed_graph_templates')) {
+	function get_allowed_graph_templates($sql_where = '', $sql_order = 'name', $sql_limit = '', &$total_rows = 0, $user = 0, $graph_template_id = 0) {
+		return $GLOBALS['__test_graph_templates'];
+	}
+}
+
+if (!function_exists('get_formatted_data_query_indexes')) {
+	function get_formatted_data_query_indexes($host_id, $data_query_id) {
+		return $GLOBALS['__test_dq_indexes'];
+	}
+}
+
+if (!function_exists('clean_up_name')) {
+	function clean_up_name($string) {
+		return preg_replace('/[^A-Za-z0-9_]/', '_', (string) $string);
+	}
+}
+
+if (!function_exists('db_qstr')) {
+	function db_qstr($string) {
+		return "'" . addslashes((string) $string) . "'";
+	}
+}
+
+if (!function_exists('cacti_escapeshellarg')) {
+	function cacti_escapeshellarg($string, $quote = true) {
+		return escapeshellarg((string) $string);
+	}
+}
+
+/*
+ * Reads a secret password field the way Cacti's form_secret_value() does, so
+ * gexport_submitted_password() can be tested with and without that support.
+ */
+if (!function_exists('gexport_test_secret_reader')) {
+	function gexport_test_secret_reader($field_name, $stored) {
+		$submitted = (string) get_nfilter_request_var($field_name);
+
+		return $submitted !== '' ? $submitted : (string) $stored;
 	}
 }
 
@@ -385,9 +506,11 @@ if (!function_exists('get_request_var')) {
 	}
 }
 
+$GLOBALS['__test_request'] = array();
+
 if (!function_exists('get_nfilter_request_var')) {
 	function get_nfilter_request_var($name) {
-		return '';
+		return $GLOBALS['__test_request'][$name] ?? '';
 	}
 }
 

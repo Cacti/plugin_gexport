@@ -310,7 +310,7 @@ function gexport_config_arrays() {
 			'array'         => [
 				'local'  => __('Local', 'gexport'),
 				'ftp'    => __('FTP', 'gexport'),
-				'sftp'   => __('SFTP', 'gexport'),
+				'sftp'   => __('FTPS (FTP over TLS)', 'gexport'),
 				'ftp_nc' => __('FTP NC', 'gexport'),
 				'scp'    => __('SCP', 'gexport'),
 				'rsync'  => __('RSYNC', 'gexport')
@@ -357,7 +357,7 @@ function gexport_config_arrays() {
 			'description'   => __('Choose when to Export Graphs.', 'gexport'),
 			'method'        => 'drop_array',
 			'value'         => '|arg1:export_timing|',
-			'default'       => 'export_hourly',
+			'default'       => 'hourly',
 			'array'         => [
 				'periodic' => __('Periodic', 'gexport'),
 				'hourly'   => __('Hourly', 'gexport'),
@@ -583,14 +583,16 @@ function gexport_config_arrays() {
 			'description'   => __('Password for the remote ftp account (leave empty for blank).', 'gexport'),
 			'method'        => 'textbox_password',
 			'value'         => '|arg1:export_password|',
+			'secret'        => true,
+			'form_id'       => '|arg1:id|',
 			'max_length'    => '64',
 			'size'          => 30
 		],
-		'export_private_index_path' => [
+		'export_private_key_path' => [
 			'friendly_name' => __('Private Key Path', 'gexport'),
 			'description'   => __('For SCP and RSYNC, enter the Private Key path if required.', 'gexport'),
 			'method'        => 'filepath',
-			'value'         => '|arg1:export_private_index_path|',
+			'value'         => '|arg1:export_private_key_path|',
 			'max_length'    => '255',
 			'size'          => 50
 		]
