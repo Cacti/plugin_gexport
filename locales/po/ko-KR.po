@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:13-0400\nPO-Revision-Date: 2026-11-26 01:18+0000\nLast-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\nLanguage-Team: Korean <https://translate.cacti.net/projects/cacti/gexport/ko/>\nLanguage: ko-KR\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=1; plural=0;\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-10-07 16:13-0400\n"
+"PO-Revision-Date: 2026-11-26 01:18+0000\n"
+"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"Language-Team: Korean <https://translate.cacti.net/projects/cacti/gexport/ko/>\n"
+"Language: ko-KR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: gexport.php
 msgid "Delete"
@@ -561,8 +573,8 @@ msgid "FTP"
 msgstr "FTP"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -761,7 +773,7 @@ msgstr "디렉터리 비우기"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "채우기 전에 이 그래프 내보내기에서 대상 디렉터리를 비우려면 이 확인란을 선택하십시오."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "내보내기 디렉토리"
 
@@ -769,7 +781,7 @@ msgstr "내보내기 디렉토리"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "이것은 내 보낸 데이터가 들어있는 로컬 시스템 또는 원격 시스템의 디렉토리입니다."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "로컬 스크래치 디렉토리"
 
@@ -789,7 +801,7 @@ msgstr "원격 디렉터리 정리"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "FTP 원격 디렉토리의 기존 파일을 삭제하려면이 옵션을 선택하십시오. 이 옵션은 PHP 내장 ftp 함수를 사용할 때만 사용됩니다."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "원격 호스트"
 
@@ -813,7 +825,7 @@ msgstr "수동 모드 사용"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "수동 모드에서 FTP 서버에 연결하려면이 옵션을 선택하십시오."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "사용자"
 
@@ -848,3 +860,19 @@ msgstr "(편집)"
 #: setup.php
 msgid "Actions"
 msgstr "작업"
+
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
