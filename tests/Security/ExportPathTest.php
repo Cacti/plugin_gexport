@@ -1,0 +1,328 @@
+<?php
+/*
+ +-------------------------------------------------------------------------+
+ | Copyright (C) 2004-2026 The Cacti Group                                 |
+ +-------------------------------------------------------------------------+
+ | Cacti: The Complete RRDTool-based Graphing Solution                     |
+ +-------------------------------------------------------------------------+
+*/
+
+/*
+ * The export directory is canonicalized before the system and Cacti path
+ * checks, and checked before anything is created, copied or deleted.
+ */
+
+beforeAll(function () {
+	require_once __DIR__ . '/../../setup.php';
+	require_once __DIR__ . '/../../includes/functions.php';
+
+	$stubLibraryPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gexport-test-lib-stub';
+
+	if (!is_dir($stubLibraryPath)) {
+		mkdir($stubLibraryPath, 0777, true);
+	}
+
+	file_put_contents($stubLibraryPath . '/database.php', "<?php\n");
+	file_put_contents($stubLibraryPath . '/functions.php', "<?php\n");
+
+	$GLOBALS['config']['library_path'] = $stubLibraryPath;
+
+	/*
+	 * export_fatal() exits, which would end the run with status 0 part way
+	 * through a test. Fail the run instead if a test never reaches afterEach.
+	 */
+	register_shutdown_function(function () {
+		if (!empty($GLOBALS['__gexport_path_test_running'])) {
+			fwrite(STDERR, "The export exited during an export path test.\n");
+
+			exit(1);
+		}
+	});
+});
+
+beforeEach(function () {
+	gexport_test_reset_db_mocks();
+	$GLOBALS['__test_db_calls']            = [];
+	$GLOBALS['__test_allowed_trees']       = [];
+	$GLOBALS['__test_allowed_graphs']      = [];
+	$GLOBALS['__test_allowed_tree_calls']  = [];
+	$GLOBALS['__test_allowed_graph_calls'] = [];
+	test_set_current_page('');
+
+	$this->basePath = $GLOBALS['config']['base_path'];
+	$this->osName   = $GLOBALS['config']['cacti_server_os'];
+	$this->work     = realpath(sys_get_temp_dir()) . '/gexport-path-' . uniqid();
+
+	// A stand-in Cacti install, so refusals can be shown to leave it untouched.
+	$this->cacti = $this->work . '/cacti';
+
+	mkdir($this->cacti . '/rra', 0777, true);
+	mkdir($this->cacti . '/plugins/gexport', 0777, true);
+	mkdir($this->cacti . '/include', 0777, true);
+	mkdir($this->work . '/exports', 0777, true);
+
+	file_put_contents($this->cacti . '/rra/keep.rrd', 'rrd');
+	file_put_contents($this->cacti . '/include/config.php', '<?php');
+
+	$GLOBALS['__gexport_path_test_running'] = true;
+});
+
+afterEach(function () {
+	$GLOBALS['__gexport_path_test_running'] = false;
+
+	unset($GLOBALS['__test_config_options']['export_type']);
+
+	$GLOBALS['config']['base_path']       = $this->basePath;
+	$GLOBALS['config']['cacti_server_os'] = $this->osName;
+
+	foreach (glob($this->work . '/*') ?: [] as $entry) {
+		if (is_link($entry)) {
+			unlink($entry);
+		}
+	}
+
+	delTree($this->work);
+});
+
+/**
+ * Returns a local export definition that writes to the given directory.
+ *
+ * @param string $path      The Export Directory.
+ * @param array  $overrides Columns to replace in the definition.
+ *
+ * @return array The graph_exports row.
+ */
+function gexport_test_path_export(string $path, array $overrides = []): array {
+	return array_merge([
+		'id'                    => 12,
+		'name'                  => 'Path Export',
+		'enabled'               => 'on',
+		'export_type'           => 'local',
+		'export_directory'      => $path,
+		'export_temp_directory' => '',
+		'export_presentation'   => 'preview',
+		'export_effective_user' => 0,
+		'export_expand_hosts'   => 'off',
+		'export_theme'          => 'modern',
+		'export_clear'          => 'on',
+		'export_thumbs'         => '',
+		'export_threads'        => 0,
+		'export_pid'            => 0,
+		'graph_tree'            => '',
+		'graph_site'            => '',
+		'graph_columns'         => 2,
+		'graph_perpage'         => 20,
+		'graph_thumbnails'      => '',
+		'graph_height'          => 100,
+		'graph_width'           => 300,
+		'graph_max'             => 0,
+	], $overrides);
+}
+
+/**
+ * Returns the last_error recorded for an export that was refused.
+ *
+ * @return string The recorded error, or '' when none was recorded.
+ */
+function gexport_test_recorded_error(): string {
+	foreach ($GLOBALS['__test_db_calls'] as $call) {
+		if (str_contains($call['sql'], 'SET last_error = ?')) {
+			return (string) $call['params'][0];
+		}
+	}
+
+	return '';
+}
+
+/**
+ * Builds a path that climbs from $from to the file system root with '..'
+ * segments and then descends into $to.
+ *
+ * @param string $from An absolute, canonical directory.
+ * @param string $to   An absolute directory.
+ *
+ * @return string The traversing path.
+ */
+function gexport_test_climb(string $from, string $to): string {
+	return $from . str_repeat('/..', substr_count($from, '/')) . $to;
+}
+
+it('refuses an export path that climbs into a system directory, before writing anything', function () {
+	$target = gexport_test_climb($this->work . '/exports', '/usr/share');
+	$export = gexport_test_path_export($target);
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toBe("Export path '/usr/share' is within a system path '/usr'.  Can not continue.")
+		->and(is_dir('/usr/share/js'))->toBeFalse()
+		->and(is_dir('/usr/share/graphs'))->toBeFalse();
+
+	$claimed = array_filter($GLOBALS['__test_db_calls'], fn ($call) => str_contains($call['sql'], 'SET export_pid = ?'));
+
+	expect($claimed)->toBeEmpty();
+});
+
+it('refuses an export path that climbs into the Cacti tree, and creates and deletes nothing', function () {
+	$GLOBALS['config']['base_path'] = $this->cacti;
+
+	$export = gexport_test_path_export($this->cacti . '/plugins/gexport/../../rra');
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toBe("Export path '" . $this->cacti . "/rra' is potentially within a Cacti system path 'rra'.  Can not continue.")
+		->and(file_get_contents($this->cacti . '/rra/keep.rrd'))->toBe('rrd')
+		->and(scandir($this->cacti . '/rra'))->toBe(['.', '..', 'keep.rrd']);
+});
+
+it('refuses a new export directory under the Cacti tree reached through ..', function () {
+	$GLOBALS['config']['base_path'] = $this->cacti;
+
+	$export = gexport_test_path_export($this->work . '/exports/../cacti/include/site');
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toContain("Export path '" . $this->cacti . "/include/site' is potentially within a Cacti system path 'include'")
+		->and(file_exists($this->cacti . '/include/site'))->toBeFalse()
+		->and(scandir($this->cacti . '/include'))->toBe(['.', '..', 'config.php']);
+});
+
+it('refuses .. in the part of the path that does not exist yet', function () {
+	$export = gexport_test_path_export($this->work . '/exports/new/../../cacti/rra');
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toContain('can not be resolved to a directory')
+		->and(file_exists($this->work . '/exports/new'))->toBeFalse()
+		->and(file_get_contents($this->cacti . '/rra/keep.rrd'))->toBe('rrd');
+});
+
+it('refuses a symbolic link that points into a protected directory', function () {
+	$GLOBALS['config']['base_path'] = $this->cacti;
+
+	symlink($this->cacti . '/rra', $this->work . '/graphs-link');
+
+	$export = gexport_test_path_export($this->work . '/graphs-link');
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toContain("Export path '" . $this->cacti . "/rra' is potentially within a Cacti system path 'rra'")
+		->and(scandir($this->cacti . '/rra'))->toBe(['.', '..', 'keep.rrd']);
+});
+
+it('refuses a symbolic link that resolves nowhere, since mkdir() would follow it', function () {
+	symlink($this->work . '/missing/target', $this->work . '/dangling');
+
+	$export = gexport_test_path_export($this->work . '/dangling/site');
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toContain('can not be resolved to a directory')
+		->and(file_exists($this->work . '/missing'))->toBeFalse();
+});
+
+it('still refuses a configured path that names a system directory when it resolves elsewhere', function () {
+	symlink($this->work . '/exports', $this->work . '/windows');
+
+	$export = gexport_test_path_export($this->work . '/windows/site');
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toBe("Export path '" . $this->work . "/windows/site' is within a system path 'windows'.  Can not continue.")
+		->and(file_exists($this->work . '/exports/site'))->toBeFalse();
+});
+
+it('exports to a normal path that does not exist yet', function () {
+	$export = gexport_test_path_export($this->work . '/exports/./site/', ['export_clear' => '']);
+
+	run_export($export);
+
+	expect(gexport_test_recorded_error())->toBe('')
+		->and(is_file($this->work . '/exports/site/index.html'))->toBeTrue()
+		->and(is_dir($this->work . '/exports/site/graphs'))->toBeTrue();
+});
+
+it('clears the previous contents of a normal export directory', function () {
+	mkdir($this->work . '/exports/site');
+	file_put_contents($this->work . '/exports/site/stale.html', 'old');
+
+	$export = gexport_test_path_export($this->work . '/exports/site');
+
+	run_export($export);
+
+	expect(gexport_test_recorded_error())->toBe('')
+		->and(file_exists($this->work . '/exports/site/stale.html'))->toBeFalse()
+		->and(is_file($this->work . '/exports/site/index.html'))->toBeTrue();
+});
+
+it('canonicalizes export paths', function (string $path, string $expected) {
+	$work = $this->work;
+
+	symlink($work . '/exports', $work . '/exports-link');
+
+	expect(gexport_canonical_path(str_replace('WORK', $work, $path)))->toBe(str_replace('WORK', $work, $expected));
+})->with([
+	'existing'                => ['WORK/exports', 'WORK/exports'],
+	'existing through ..'     => ['WORK/cacti/../exports', 'WORK/exports'],
+	'new below existing'      => ['WORK/exports/a/b', 'WORK/exports/a/b'],
+	'dot and trailing slash'  => ['WORK/exports/./a/', 'WORK/exports/a'],
+	'link resolved'           => ['WORK/exports-link/a', 'WORK/exports/a'],
+	'.. in the new part'      => ['WORK/exports/a/../b', ''],
+	'blank'                   => ['  ', ''],
+]);
+
+it('refuses an export path that is too short', function () {
+	expect(gexport_check_export_path('/x'))->toBe([
+		'path'    => '/x',
+		'problem' => "Export path '/x' is not long enough.  Export can not continue.",
+	]);
+});
+
+it('checks the Cacti paths', function (string $path, string $expected) {
+	test_set_config_option('export_type', 'local');
+
+	expect(check_cacti_paths('/opt/cacti', $path))->toBe($expected);
+})->with([
+	'outside'          => ['/srv/graphs', ''],
+	'system directory' => ['/opt/cacti/log/site', "Export path '/opt/cacti/log/site' is potentially within a Cacti system path 'log'.  Can not continue."],
+	'web root'         => ['/opt/cacti', "Export path '/opt/cacti' is the Cacti web root.  Can not continue."],
+	'parent'           => ['/opt', "Export path '/opt' is a parent folder from the Cacti web root.  Can not continue."],
+]);
+
+it('checks the system paths', function (string $path, string $expected) {
+	expect(check_system_paths($path))->toBe($expected);
+})->with([
+	'outside'      => ['/srv/graphs', ''],
+	'unix'         => ['/var/log/graphs', "Export path '/var/log/graphs' is within a system path '/var/log'.  Can not continue."],
+	'windows name' => ['C:/Windows/graphs', "Export path 'C:/Windows/graphs' is within a system path 'windows'.  Can not continue."],
+]);
+
+it('stages each export type in its own directory', function (array $overrides, string $os, string $expected) {
+	$GLOBALS['config']['cacti_server_os'] = $os;
+
+	$temp = getenv('TEMP');
+
+	putenv('TEMP=/temp');
+
+	try {
+		$export = gexport_test_path_export('/srv/graphs', $overrides);
+
+		expect(gexport_export_directory($export))->toBe($expected);
+	} finally {
+		putenv($temp === false ? 'TEMP' : 'TEMP=' . $temp);
+	}
+})->with([
+	'local'               => [['export_type' => 'local'], 'unix', '/srv/graphs'],
+	'ftp'                 => [['export_type' => 'ftp'], 'unix', '/temp/cacti-ftp-temp-12'],
+	'ftps'                => [['export_type' => 'sftp'], 'unix', '/temp/cacti-ftp-temp-12'],
+	'ncftp'               => [['export_type' => 'ftp_nc'], 'unix', '/tmp/cacti-ftp-temp-12'],
+	'rsync'               => [['export_type' => 'rsync'], 'unix', '/tmp/cacti-rsync-temp-12'],
+	'scp'                 => [['export_type' => 'scp'], 'unix', '/tmp/cacti-scp-temp-12'],
+	'scp on windows'      => [['export_type' => 'scp'], 'win32', '/temp/cacti-scp-temp-12'],
+	'local scratch'       => [['export_type' => 'rsync', 'export_temp_directory' => "/scratch/ \n"], 'unix', '/scratch/cacti-rsync-temp-12'],
+]);
+
+it('deletes only through the canonical path', function () {
+	mkdir($this->work . '/exports/site');
+	file_put_contents($this->work . '/exports/site/keep.html', 'keep');
+	symlink($this->work . '/exports/site', $this->work . '/site-link');
+
+	expect(delTree($this->work . '/site-link', true))->toBeFalse()
+		->and(delTree($this->work . '/exports/../exports/site', true))->toBeFalse()
+		->and(delTree($this->work . '/exports/missing', true))->toBeFalse()
+		->and(file_get_contents($this->work . '/exports/site/keep.html'))->toBe('keep')
+		->and(delTree($this->work . '/exports/site', true))->toBe(0)
+		->and(scandir($this->work . '/exports/site'))->toBe(['.', '..']);
+});

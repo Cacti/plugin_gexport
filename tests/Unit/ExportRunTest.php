@@ -41,7 +41,7 @@ beforeEach(function () {
 	$GLOBALS['__test_graph_rras']          = [];
 	test_set_current_page('');
 
-	$this->exportPath = sys_get_temp_dir() . '/gexport-run-' . uniqid();
+	$this->exportPath = realpath(sys_get_temp_dir()) . '/gexport-run-' . uniqid();
 });
 
 afterEach(function () {

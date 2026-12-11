@@ -31,7 +31,7 @@ beforeEach(function () {
 	$GLOBALS['__test_rrd_graphs']         = [];
 	unset($GLOBALS['__test_graph_title']);
 
-	$this->exportPath = sys_get_temp_dir() . '/gexport-hardening-' . uniqid();
+	$this->exportPath = realpath(sys_get_temp_dir()) . '/gexport-hardening-' . uniqid();
 	mkdir($this->exportPath . '/graphs', 0777, true);
 });
 

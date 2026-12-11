@@ -202,17 +202,15 @@ function graph_export($id = 0, $force = false) {
  *                      fields are updated as a side effect.
  *
  * @return int The number of graphs exported, or 0 when a previous run of
- *             the same export is still active.
+ *             the same export is still active or its export directory
+ *             is refused by gexport_check_export_path().
  *
- * @global array  $config      Cacti global configuration array; used to
- *                             resolve OS-specific temp directory
- *                             defaults.
  * @global string $export_path Set to the resolved local/temp export
  *                             directory for the current export, for
  *                             other functions in this file to read.
  */
 function run_export(&$export) {
-	global $config, $export_path;
+	global $export_path;
 
 	$exported = 0;
 
@@ -239,6 +237,25 @@ function run_export(&$export) {
 		}
 	}
 
+	/*
+	 * Resolve and check the export directory before anything is created,
+	 * copied or deleted, so every later step works on the checked path.
+	 */
+	$checked = gexport_check_export_path(gexport_export_directory($export));
+
+	if ($checked['problem'] !== '') {
+		export_recordlog('ERROR: Graph Export ' . $export['id'] . ' not run. ' . $checked['problem'], POLLER_VERBOSITY_NONE);
+
+		db_execute_prepared('UPDATE graph_exports
+			SET last_error = ?, last_errored = NOW(), status = 2
+			WHERE id = ?',
+			[$checked['problem'], $export['id']]);
+
+		return 0;
+	}
+
+	$stExportDir = $checked['path'];
+
 	db_execute_prepared('UPDATE graph_exports
 		SET export_pid = ?, status = 1, last_started=NOW()
 		WHERE id = ?',
@@ -248,7 +265,7 @@ function run_export(&$export) {
 		case 'local':
 			export_debug("Export Type is 'local'");
 
-			$export_path = $export['export_directory'];
+			$export_path = $stExportDir;
 
 			$exported = exporter($export, $export_path);
 
@@ -261,13 +278,6 @@ function run_export(&$export) {
 			}
 		case 'ftp':
 			export_debug("Export Type is 'ftp'");
-
-			// set the temp directory
-			if (strlen($export['export_temp_directory']) == 0) {
-				$stExportDir = getenv('TEMP') . '/cacti-ftp-temp-' . $export['id'];
-			} else {
-				$stExportDir = rtrim($export['export_temp_directory'], "/ \n\r") . '/cacti-ftp-temp-' . $export['id'];
-			}
 
 			$exported = exporter($export, $stExportDir);
 
@@ -285,17 +295,6 @@ function run_export(&$export) {
 				export_fatal($export, 'ncftpput only available in unix environment!  Export can not continue.');
 			}
 
-			// set the temp directory
-			if (trim($export['export_temp_directory']) == '') {
-				if ($config['cacti_server_os'] == 'win32') {
-					$stExportDir = getenv('TEMP') . '/cacti-ftp-temp-' . $export['id'];
-				} else {
-					$stExportDir = '/tmp/cacti-ftp-temp-' . $export['id'];
-				}
-			} else {
-				$stExportDir = rtrim($export['export_temp_directory'], "/ \n\r") . '/cacti-ftp-temp-' . $export['id'];
-			}
-
 			$exported = exporter($export, $stExportDir);
 
 			export_pre_ftp_upload($export);
@@ -308,17 +307,6 @@ function run_export(&$export) {
 		case 'rsync':
 			export_debug("Export Type is 'rsync'");
 
-			// set the temp directory
-			if (trim($export['export_temp_directory']) == '') {
-				if ($config['cacti_server_os'] == 'win32') {
-					$stExportDir = getenv('TEMP') . '/cacti-rsync-temp-' . $export['id'];
-				} else {
-					$stExportDir = '/tmp/cacti-rsync-temp-' . $export['id'];
-				}
-			} else {
-				$stExportDir = rtrim($export['export_temp_directory'], "/ \n\t") . '/cacti-rsync-temp-' . $export['id'];
-			}
-
 			$exported = exporter($export, $stExportDir);
 
 			export_rsync_execute($export, $stExportDir);
@@ -326,17 +314,6 @@ function run_export(&$export) {
 			break;
 		case 'scp':
 			export_debug("Export Type is 'scp'");
-
-			// set the temp directory
-			if (trim($export['export_temp_directory']) == '') {
-				if ($config['cacti_server_os'] == 'win32') {
-					$stExportDir = getenv('TEMP') . '/cacti-scp-temp-' . $export['id'];
-				} else {
-					$stExportDir = '/tmp/cacti-scp-temp-' . $export['id'];
-				}
-			} else {
-				$stExportDir = rtrim($export['export_temp_directory'], "/ \n\r") . '/cacti-scp-temp-' . $export['id'];
-			}
 
 			$exported = exporter($export, $stExportDir);
 
@@ -855,30 +832,166 @@ function export_pre_ftp_upload(&$export) {
 }
 
 /**
+ * Returns the local directory an export writes into: the Export Directory
+ * for a local export, otherwise a per-export staging directory under the
+ * Local Scratch Directory or the system temporary directory. Called from
+ * run_export() before the directory is checked.
+ *
+ * @param array $export The graph_exports row describing the export.
+ *
+ * @return string The export directory, before it is canonicalized.
+ *
+ * @global array $config Cacti global configuration array; used to pick
+ *                       the temporary directory on Windows.
+ */
+function gexport_export_directory(array $export): string {
+	global $config;
+
+	$type = (string) $export['export_type'];
+
+	if ($type == 'local') {
+		return (string) $export['export_directory'];
+	}
+
+	$prefix = match ($type) {
+		'ftp_nc' => 'cacti-ftp-temp-',
+		'rsync'  => 'cacti-rsync-temp-',
+		'scp'    => 'cacti-scp-temp-',
+		default  => 'cacti-ftp-temp-',
+	};
+
+	$temp_directory = rtrim((string) $export['export_temp_directory'], "/ \n\r\t");
+
+	if (trim((string) $export['export_temp_directory']) != '') {
+		return $temp_directory . '/' . $prefix . $export['id'];
+	}
+
+	if ($type == 'ftp' || $type == 'sftp' || $config['cacti_server_os'] == 'win32') {
+		return getenv('TEMP') . '/' . $prefix . $export['id'];
+	}
+
+	return '/tmp/' . $prefix . $export['id'];
+}
+
+/**
+ * Resolves a path that may not exist yet to its canonical form: realpath()
+ * of the path itself or, failing that, of its nearest existing parent with
+ * the remaining segments appended. Symbolic links in the existing part are
+ * resolved, so the result names the directory that would really be written.
+ * A '..' segment or a symbolic link in the part that does not exist yet is
+ * refused, since neither can be resolved until something is created.
+ * Called from gexport_check_export_path().
+ *
+ * @param string $path The path to resolve.
+ *
+ * @return string The canonical path, or '' when it can not be resolved.
+ */
+function gexport_canonical_path(string $path): string {
+	if (trim($path) === '') {
+		return '';
+	}
+
+	$remainder = [];
+	$current   = $path;
+
+	clearstatcache();
+
+	while (($real = realpath($current)) === false) {
+		$parent = dirname($current);
+
+		// mkdir() would follow a link that resolves nowhere.
+		if (is_link($current) || $parent === $current) {
+			return '';
+		}
+
+		array_unshift($remainder, basename($current));
+
+		$current = $parent;
+	}
+
+	foreach ($remainder as $segment) {
+		if ($segment === '..') {
+			return '';
+		}
+
+		if ($segment !== '' && $segment !== '.') {
+			$real = rtrim($real, '/\\') . DIRECTORY_SEPARATOR . $segment;
+		}
+	}
+
+	return $real;
+}
+
+/**
+ * Canonicalizes an export directory and checks it against the Cacti and
+ * system path rules, so the checks see the directory that would really be
+ * written and not only the configured string. Called from run_export()
+ * before anything is created, copied or deleted.
+ *
+ * @param string $export_path The configured export directory.
+ *
+ * @return array{path: string, problem: string} The canonical path, and
+ *                                              why it can not be used, or
+ *                                              '' when it can.
+ *
+ * @global array $config Cacti global configuration array; used to
+ *                       resolve the Cacti install path.
+ */
+function gexport_check_export_path(string $export_path): array {
+	global $config;
+
+	$canonical = gexport_canonical_path($export_path);
+
+	if ($canonical === '') {
+		return [
+			'path'    => '',
+			'problem' => "Export path '" . $export_path . "' can not be resolved to a directory.  Export can not continue.",
+		];
+	}
+
+	if (strlen($canonical) < 3) {
+		return [
+			'path'    => $canonical,
+			'problem' => "Export path '" . $canonical . "' is not long enough.  Export can not continue.",
+		];
+	}
+
+	$root_path = realpath($config['base_path']);
+	$problem   = check_cacti_paths($root_path === false ? $config['base_path'] : $root_path, $canonical);
+
+	if ($problem === '') {
+		$problem = check_system_paths($canonical);
+	}
+
+	/*
+	 * Check the configured form as well, so a path refused before is still
+	 * refused where a protected directory is itself a link, such as /etc
+	 * resolving to /private/etc.
+	 */
+	if ($problem === '') {
+		$problem = check_cacti_paths($config['base_path'], $export_path);
+	}
+
+	if ($problem === '') {
+		$problem = check_system_paths($export_path);
+	}
+
+	return ['path' => $canonical, 'problem' => $problem];
+}
+
+/**
  * This function is looking for bad export paths that can potentially get
  * the user in trouble. We avoid paths that can get erased by accident,
  * such as being within, equal to, or a parent of the Cacti install's own
- * system directories. Calls export_fatal() (which exits) when the export
- * path is unsafe. Called from export_graphs() before any local export
- * path is created or cleared.
+ * system directories. Called from gexport_check_export_path() with the
+ * canonical export path.
  *
- * @arg $export       - the export item structure
- * @arg $export_path  - the directory holding the export contents.
+ * @param string $root_path   The canonical Cacti install path.
+ * @param string $export_path The canonical export path to validate.
  *
- * @param array  $export      Reference to the graph_exports row, used
- *                            for fatal-error reporting.
- * @param string $export_path The local export path to validate.
- *
- * @return void
- *
- * @global array $config Cacti global configuration array; used to
- *                       resolve the web root path to compare against.
+ * @return string Why the export path can not be used, or '' when it can.
  */
-function check_cacti_paths(&$export, $export_path) {
-	global $config;
-
-	$root_path = $config['base_path'];
-
+function check_cacti_paths(string $root_path, string $export_path): string {
 	// check for bad directories within the cacti path
 	if (strcasecmp($root_path, $export_path) < 0) {
 		$cacti_system_paths = [
@@ -894,7 +1007,7 @@ function check_cacti_paths(&$export, $export_path) {
 
 		foreach ($cacti_system_paths as $cacti_system_path) {
 			if (substr_count(strtolower($export_path), strtolower($cacti_system_path)) > 0) {
-				export_fatal($export, "Export path '" . $export_path . "' is potentially within a Cacti system path '" . $cacti_system_path . "'.  Can not continue.");
+				return "Export path '" . $export_path . "' is potentially within a Cacti system path '" . $cacti_system_path . "'.  Can not continue.";
 			}
 		}
 	}
@@ -902,29 +1015,28 @@ function check_cacti_paths(&$export, $export_path) {
 	// can not be the web root
 	if ((strcasecmp($root_path, $export_path) == 0) &&
 		(read_config_option('export_type') == 'local')) {
-		export_fatal($export, "Export path '" . $export_path . "' is the Cacti web root.  Can not continue.");
+		return "Export path '" . $export_path . "' is the Cacti web root.  Can not continue.";
 	}
 
 	// can not be a parent of the Cacti web root
 	if (strncasecmp($root_path, $export_path, strlen($export_path)) == 0) {
-		export_fatal($export, "Export path '" . $export_path . "' is a parent folder from the Cacti web root.  Can not continue.");
+		return "Export path '" . $export_path . "' is a parent folder from the Cacti web root.  Can not continue.";
 	}
+
+	return '';
 }
 
 /**
  * Prevents exporting to well-known operating system directories (e.g.
  * /boot, /etc, Windows/Program Files) by comparing the export path
- * against a denylist. Calls export_fatal() (which exits) when the export
- * path matches a system path. Called from export_graphs() before any
- * local export path is created or cleared.
+ * against a denylist. Called from gexport_check_export_path() with the
+ * canonical export path.
  *
- * @param array  $export      Reference to the graph_exports row, used
- *                            for fatal-error reporting.
- * @param string $export_path The local export path to validate.
+ * @param string $export_path The canonical export path to validate.
  *
- * @return void
+ * @return string Why the export path can not be used, or '' when it can.
  */
-function check_system_paths(&$export, $export_path) {
+function check_system_paths(string $export_path): string {
 	// don't allow to export to system paths
 	$system_paths = [
 		'/boot',
@@ -946,12 +1058,14 @@ function check_system_paths(&$export, $export_path) {
 	foreach ($system_paths as $system_path) {
 		if (str_starts_with($system_path, '/')) {
 			if (str_starts_with($export_path, $system_path)) {
-				export_fatal($export, "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.");
+				return "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.";
 			}
 		} elseif (substr_count(strtolower($export_path), strtolower($system_path)) > 0) {
-			export_fatal($export, "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.");
+			return "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.";
 		}
 	}
+
+	return '';
 }
 
 /**
@@ -1008,14 +1122,6 @@ function gexport_get_tree_hosts($tree_ids) {
 function export_graphs(&$export, $export_path) {
 	global $config;
 
-	// check for bad directories
-	check_cacti_paths($export, $export_path);
-	check_system_paths($export, $export_path);
-
-	if (strlen($export_path) < 3) {
-		export_fatal($export, 'Export path is not long enough ! Export can not continue. ');
-	}
-
 	// if the path is not a directory, don't continue
 	clearstatcache();
 
@@ -1024,8 +1130,8 @@ function export_graphs(&$export, $export_path) {
 			export_fatal($export, "Unable to create path '" . $export_path . "'!  Export can not continue.");
 		}
 	} else {
-		if ($export['export_clear'] == 'on') {
-			delTree($export_path, true);
+		if ($export['export_clear'] == 'on' && delTree($export_path, true) === false) {
+			export_fatal($export, "Export path '" . $export_path . "' no longer resolves to the checked directory.  Export can not continue."); // @codeCoverageIgnore
 		}
 	}
 
@@ -1198,19 +1304,23 @@ function export_graphs(&$export, $export_path) {
  * export_graphs() to clear a previous export's contents when the export
  * definition's 'export_clear' option is enabled.
  *
- * @param string $dir  The directory to empty.
+ * Only a canonical path is accepted, the form gexport_check_export_path()
+ * checked: if the path now resolves somewhere else, for example because a
+ * component was replaced by a symbolic link, nothing is deleted.
+ *
+ * @param string $dir  The canonical directory to empty.
  * @param bool   $skip Whether to leave the top-level directory itself in
  *                     place after emptying it; defaults to false
  *                     (removes it too).
  *
- * @return bool|int False if $dir does not resolve to a real path;
- *                  otherwise 0 when $skip is true, or the result of
- *                  rmdir() on the now-empty directory.
+ * @return bool|int False if $dir is not the canonical path of an existing
+ *                  directory; otherwise 0 when $skip is true, or the
+ *                  result of rmdir() on the now-empty directory.
  */
 function delTree($dir, $skip = false) {
-	$dir = realpath($dir);
+	clearstatcache();
 
-	if ($dir === false) {
+	if (!is_dir($dir) || realpath($dir) !== $dir) {
 		return false;
 	}
 
@@ -1218,7 +1328,7 @@ function delTree($dir, $skip = false) {
 	$files       = array_diff(is_array($scan_result) ? $scan_result : [], ['.', '..']);
 
 	foreach ($files as $file) {
-		$path = "$dir/$file";
+		$path = $dir . DIRECTORY_SEPARATOR . $file;
 
 		if (is_link($path)) {
 			unlink($path);
