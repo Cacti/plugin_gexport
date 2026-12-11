@@ -1879,31 +1879,11 @@ function export_ftp_php_uploaddir($dir, $oFtpConnection) {
 }
 
 /**
- * Builds the ncftpput command line that uploads the current directory
- * recursively. The remote directory and the local '.' are separate
- * arguments; joined together, ncftpput saw the remote directory '<dir>.'
- * and no local files, so FTP NC exports never sent anything.
- *
- * @param array<string, mixed> $ftp The settings from export_pre_ftp_upload().
- *
- * @return string The shell command.
- */
-function gexport_ncftpput_command(array $ftp): string {
-	return 'ncftpput -R -V -r 1' .
-		' -u ' . cacti_escapeshellarg((string) $ftp['username']) .
-		' -p ' . cacti_escapeshellarg((string) $ftp['password']) .
-		($ftp['passive'] ? ' -F' : '') .
-		' -P ' . cacti_escapeshellarg((string) $ftp['port']) .
-		' ' . cacti_escapeshellarg((string) $ftp['server']) .
-		' ' . cacti_escapeshellarg((string) $ftp['remotedir']) .
-		' .';
-}
-
-/**
  * This function performs the transfer of the exported data to the remote
  * host, using the external ncftpput command-line utility instead of
  * PHP's FTP extension. Called from run_export() for exports of type
- * 'ftp_nc'.
+ * 'ftp_nc'. The host, user and password are passed in a private
+ * login file that is removed once ncftpput finishes.
  *
  * @arg $stExportDir - the directory to transfer to the remote host.
  *
@@ -1927,11 +1907,22 @@ function export_ftp_ncftpput_execute($stExportDir) {
 
 	chdir($stExportDir);
 
-	// @codeCoverageIgnoreStart
-	// Runs the transfer; the command line is built and tested separately.
+	$login_file = gexport_ncftpput_login_file($aFtpExport);
+
+	if ($login_file === '') {
+		cacti_log('ERROR: Unable to write the ncftpput login file', true, 'EXPORT');
+
+		return;
+	}
+
+	// run the command
 	$iExecuteReturns = 0;
-	system(gexport_ncftpput_command($aFtpExport), $iExecuteReturns);
-	// @codeCoverageIgnoreEnd
+
+	try {
+		system(gexport_ncftpput_command($aFtpExport, $login_file), $iExecuteReturns);
+	} finally {
+		gexport_ncftpput_remove_login_file($login_file);
+	}
 
 	$aNcftpputStatusCodes = [
 		'Success.',
@@ -1948,6 +1939,116 @@ function export_ftp_ncftpput_execute($stExportDir) {
 		'Session initialization failed.'];
 
 	export_log('Ncftpput returned: ' . $aNcftpputStatusCodes[$iExecuteReturns]);
+}
+
+/**
+ * Writes the FTP host, user and password to an ncftp login file, so the
+ * password is not passed on the ncftpput command line where other local
+ * users could read it from the process list. The file is created with an
+ * exclusive create, mode 0600, in a new mode 0700 directory under the
+ * system temporary directory, and is owned by the user running the export.
+ * Called from export_ftp_ncftpput_execute(), which removes it with
+ * gexport_ncftpput_remove_login_file() once ncftpput has finished.
+ *
+ * @param array $ftp The FTP connection settings prepared by
+ *                   export_pre_ftp_upload().
+ *
+ * @return string The login file path, or '' when a value can not be
+ *                written to the file or the file can not be created.
+ */
+function gexport_ncftpput_login_file(array $ftp): string {
+	$lines = [
+		'host' => (string) $ftp['server'],
+		'user' => (string) $ftp['username'],
+		'pass' => (string) $ftp['password'],
+	];
+
+	$contents = '';
+
+	foreach ($lines as $key => $value) {
+		// ncftp reads one value per line, so a line break would start a new setting.
+		if (strpbrk($value, "\r\n\0") !== false) {
+			return '';
+		}
+
+		$contents .= $key . ' ' . $value . "\n";
+	}
+
+	$directory = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'gexport-ncftp-' . bin2hex(random_bytes(16));
+	$file      = $directory . DIRECTORY_SEPARATOR . 'login.cfg';
+
+	// mkdir() fails if the directory exists, and 'x' fails if the file does.
+	$handle = @mkdir($directory, 0700) ? @fopen($file, 'x') : false;
+
+	if ($handle === false) {
+		// @codeCoverageIgnoreStart
+		if (is_dir($directory)) {
+			rmdir($directory);
+		}
+
+		return '';
+		// @codeCoverageIgnoreEnd
+	}
+
+	$written = chmod($file, 0600) && fwrite($handle, $contents) === strlen($contents);
+
+	fclose($handle);
+
+	if (!$written) {
+		// @codeCoverageIgnoreStart
+		gexport_ncftpput_remove_login_file($file);
+
+		return '';
+		// @codeCoverageIgnoreEnd
+	}
+
+	return $file;
+}
+
+/**
+ * Builds the ncftpput command that uploads the current directory into the
+ * remote directory, reading the host, user and password from a login file
+ * written by gexport_ncftpput_login_file(). Called from
+ * export_ftp_ncftpput_execute().
+ *
+ * @param array  $ftp        The FTP connection settings prepared by
+ *                           export_pre_ftp_upload().
+ * @param string $login_file The ncftp login file to pass with -f.
+ *
+ * @return string The shell command to run.
+ */
+function gexport_ncftpput_command(array $ftp, string $login_file): string {
+	$command = 'ncftpput -f ' . cacti_escapeshellarg($login_file) . ' -R -V -r 1';
+
+	// if the user requested passive mode, use it
+	if ($ftp['passive']) {
+		$command .= ' -F';
+	}
+
+	// the port, the remote directory, and the current directory as the files to upload
+	return $command . ' -P ' . cacti_escapeshellarg($ftp['port']) . ' ' . cacti_escapeshellarg($ftp['remotedir']) . ' .';
+}
+
+/**
+ * Removes an ncftp login file and the private directory holding it.
+ * Called from export_ftp_ncftpput_execute() after ncftpput has finished,
+ * and from gexport_ncftpput_login_file() when the file can not be written.
+ *
+ * @param string $login_file The login file returned by
+ *                           gexport_ncftpput_login_file().
+ *
+ * @return void
+ */
+function gexport_ncftpput_remove_login_file(string $login_file): void {
+	if (is_file($login_file)) {
+		unlink($login_file);
+	}
+
+	$directory = dirname($login_file);
+
+	if (is_dir($directory)) {
+		rmdir($directory);
+	}
 }
 
 /**
