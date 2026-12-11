@@ -357,7 +357,7 @@ function gexport_config_arrays() {
 			'description'   => __('Choose when to Export Graphs.', 'gexport'),
 			'method'        => 'drop_array',
 			'value'         => '|arg1:export_timing|',
-			'default'       => 'export_hourly',
+			'default'       => 'hourly',
 			'array'         => [
 				'periodic' => __('Periodic', 'gexport'),
 				'hourly'   => __('Hourly', 'gexport'),
@@ -586,11 +586,11 @@ function gexport_config_arrays() {
 			'max_length'    => '64',
 			'size'          => 30
 		],
-		'export_private_index_path' => [
+		'export_private_key_path' => [
 			'friendly_name' => __('Private Key Path', 'gexport'),
 			'description'   => __('For SCP and RSYNC, enter the Private Key path if required.', 'gexport'),
 			'method'        => 'filepath',
-			'value'         => '|arg1:export_private_index_path|',
+			'value'         => '|arg1:export_private_key_path|',
 			'max_length'    => '255',
 			'size'          => 50
 		]

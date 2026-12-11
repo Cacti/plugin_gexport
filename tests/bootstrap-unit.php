@@ -84,6 +84,7 @@ $GLOBALS['__test_db_fixtures'] = array();
 $GLOBALS['__test_allowed_trees'] = [];
 $GLOBALS['__test_allowed_graphs'] = [];
 $GLOBALS['__test_allowed_graph_calls'] = [];
+$GLOBALS['__test_allowed_tree_calls'] = [];
 
 if (!function_exists('gexport_test_mock_db')) {
 	function gexport_test_mock_db($fn, $match, $result) {
@@ -333,7 +334,50 @@ if (!function_exists('cacti_log')) {
 
 if (!function_exists('get_allowed_trees')) {
 	function get_allowed_trees($edit = false, $return_sql = false, $sql_where = '', $sql_order = 'name', $sql_limit = '', &$total_rows = 0, $user_id = 0) {
+		$GLOBALS['__test_allowed_tree_calls'][] = [
+			'sql_where' => $sql_where,
+			'user_id'   => $user_id,
+		];
+
 		return $GLOBALS['__test_allowed_trees'];
+	}
+}
+
+/*
+ * RRDtool graphing stubs for export_graph_files(): each graph request is
+ * recorded so tests can see which files were asked for.
+ */
+$GLOBALS['__test_rrd_graphs'] = [];
+$GLOBALS['__test_graph_rras'] = [];
+
+if (!function_exists('rrd_init')) {
+	function rrd_init($output_to_term = true) {
+		return false;
+	}
+}
+
+if (!function_exists('rrd_close')) {
+	function rrd_close($rrdtool_pipe) {
+	}
+}
+
+if (!function_exists('rrdtool_function_graph')) {
+	function rrdtool_function_graph($local_graph_id, $rra_id, $graph_data_array, $rrdtool_pipe = false, &$xport_meta = [], $user = 0) {
+		$GLOBALS['__test_rrd_graphs'][] = $graph_data_array['export_filename'];
+
+		return true;
+	}
+}
+
+if (!function_exists('get_graph_title')) {
+	function get_graph_title($local_graph_id = 0) {
+		return $GLOBALS['__test_graph_title'] ?? 'Graph ' . $local_graph_id;
+	}
+}
+
+if (!function_exists('get_associated_rras')) {
+	function get_associated_rras($local_graph_id, $sql_where = '') {
+		return $GLOBALS['__test_graph_rras'];
 	}
 }
 

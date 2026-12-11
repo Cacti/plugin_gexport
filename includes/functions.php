@@ -122,6 +122,7 @@ function graph_export($id = 0, $force = false) {
 	$runnow          = false;
 	$sql_where       = '';
 	$started_exports = 0;
+	$total_exported  = 0;
 
 	if ($force) {
 		export_debug('This is a forced run');
@@ -164,7 +165,7 @@ function graph_export($id = 0, $force = false) {
 			if ($runnow) {
 				$started_exports++;
 				export_debug('Running Export for id ' . $export['id']);
-				run_export($export);
+				$total_exported += run_export($export);
 			}
 		}
 	}
@@ -174,6 +175,13 @@ function graph_export($id = 0, $force = false) {
 	$export_stats = sprintf('Time:%01.2f Exports:%s Exported:%s', $end - $start, cacti_sizeof($exports), $started_exports);
 
 	cacti_log('MASTER STATS: ' . $export_stats, true, 'EXPORT');
+
+	// Cacti's ss_export() script server function, used by the Export
+	// statistics template, reads this combined value.
+	if ($started_exports > 0) {
+		db_execute_prepared("REPLACE INTO settings (name, value) VALUES ('stats_export', ?)",
+			[sprintf('ExportDuration:%01.2f TotalGraphsExported:%d', $end - $start, $total_exported)]);
+	}
 }
 
 /**
@@ -191,7 +199,8 @@ function graph_export($id = 0, $force = false) {
  *                      export to run; its export_pid/status/last_started
  *                      fields are updated as a side effect.
  *
- * @return void
+ * @return int The number of graphs exported, or 0 when a previous run of
+ *             the same export is still active.
  *
  * @global array  $config      Cacti global configuration array; used to
  *                             resolve OS-specific temp directory
@@ -211,7 +220,7 @@ function run_export(&$export) {
 		if (posix_kill($export['export_pid'], 0) !== false) {
 			export_warn('Can not start the following Graph Export:' . $export['name'] . ' is still running');
 
-			return;
+			return 0;
 		}
 	}
 
@@ -326,6 +335,8 @@ function run_export(&$export) {
 	db_execute_prepared('UPDATE graph_exports SET export_pid = 0 WHERE id = ?', [$export['id']]);
 
 	config_export_stats($export, $exported);
+
+	return $exported;
 }
 
 /**
@@ -1487,10 +1498,10 @@ function export_graph_files($export, $user, $export_path, $local_graph_id) {
 				fwrite($fp_graph_index, "<tr><td class='center'><div><img src='graphs/graph_" . $local_graph_id . '_' . $rra['id'] . ".png'></div></td></tr>\n");
 				fwrite($fp_graph_index, "<tr><td class='center'><div><strong>" . $rra['name'] . '</strong></div></td></tr>');
 			}
-
-			fwrite($fp_graph_index, '</table>');
-			fclose($fp_graph_index);
 		}
+
+		fwrite($fp_graph_index, '</table>');
+		fclose($fp_graph_index);
 	} else {
 		export_warn('Unable to write to file ' . $export_path . '/graph_' . $local_graph_id . '.html');
 	}
@@ -2598,7 +2609,8 @@ function tree_site_export(&$export, $export_path) {
 	if ($export['export_presentation'] == 'tree') {
 		$trees = $export['graph_tree'];
 
-		if ($trees != '') {
+		// '0' is the "All Trees" selection.
+		if ($trees != '' && $trees != '0') {
 			$sql_where = 'gt.id IN(' . $trees . ')';
 		}
 
@@ -2741,54 +2753,51 @@ function create_export_directory_structure(&$export, $root_path, $export_path) {
 	}
 
 	// java scripts for the tree
-	copy("$root_path/include/js/jquery.js", "$export_path/js/jquery.js");
-	copy("$root_path/include/js/jquery-ui.js", "$export_path/js/jquery-ui.js");
-	copy("$root_path/include/js/jquery.tablesorter.js", "$export_path/js/jquery.tablesorter.js");
-	copy("$root_path/include/js/jstree.js", "$export_path/js/jstree.js");
-	copy("$root_path/include/js/jquery.cookie.js", "$export_path/js/jquery.cookie.js");
-	copy("$root_path/include/js/js.storage.js", "$export_path/js/js.storage.js");
-	copy("$root_path/include/js/jquery.ui.touch.punch.js", "$export_path/js/jquery.ui.touch.punch.js");
-	copy("$root_path/include/js/pace.js", "$export_path/js/pace.js");
-	copy("$root_path/include/layout.js", "$export_path/js/layout.js");
+	gexport_copy_asset("$root_path/include/js/jquery.js", "$export_path/js/jquery.js");
+	gexport_copy_asset("$root_path/include/js/jquery-ui.js", "$export_path/js/jquery-ui.js");
+	gexport_copy_asset("$root_path/include/js/jquery.tablesorter.js", "$export_path/js/jquery.tablesorter.js");
+	gexport_copy_asset("$root_path/include/js/jstree.js", "$export_path/js/jstree.js");
+	gexport_copy_asset("$root_path/include/js/jquery.cookie.js", "$export_path/js/jquery.cookie.js");
+	gexport_copy_asset("$root_path/include/js/js.storage.js", "$export_path/js/js.storage.js");
+	gexport_copy_asset("$root_path/include/js/jquery.ui.touch.punch.js", "$export_path/js/jquery.ui.touch.punch.js");
+	gexport_copy_asset("$root_path/include/js/pace.js", "$export_path/js/pace.js");
+	gexport_copy_asset("$root_path/include/layout.js", "$export_path/js/layout.js");
 
-	if (file_exists("$root_path/include/vendor/csrf/csrf-magic.js")) {
-		copy("$root_path/include/vendor/csrf/csrf-magic.js", "$export_path/js/csrf-magic.js");
-	} else {
-		copy("$root_path/include/csrf/csrf-magic.js", "$export_path/js/csrf-magic.js");
-	}
-	copy("$root_path/include/themes/$theme/main.js", "$export_path/js/main.js");
+	$csrf_dir = file_exists("$root_path/include/vendor/csrf/csrf-magic.js") ? 'include/vendor/csrf' : 'include/csrf';
+	gexport_copy_asset("$root_path/$csrf_dir/csrf-magic.js", "$export_path/js/csrf-magic.js");
+	gexport_copy_asset("$root_path/include/themes/$theme/main.js", "$export_path/js/main.js");
 
 	// css
-	copy("$root_path/include/themes/$theme/main.css", "$export_path/css/main.css");
-	copy("$root_path/include/themes/$theme/jquery-ui.css", "$export_path/css/jquery-ui.css");
-	copy("$root_path/include/themes/$theme/default/style.css", "$export_path/css/default/style.css");
-	copy("$root_path/include/themes/$theme/pace.css", "$export_path/css/pace.css");
-	copy("$root_path/include/fa/css/all.css", "$export_path/css/all.css");
+	gexport_copy_asset("$root_path/include/themes/$theme/main.css", "$export_path/css/main.css");
+	gexport_copy_asset("$root_path/include/themes/$theme/jquery-ui.css", "$export_path/css/jquery-ui.css");
+	gexport_copy_asset("$root_path/include/themes/$theme/default/style.css", "$export_path/css/default/style.css");
+	gexport_copy_asset("$root_path/include/themes/$theme/pace.css", "$export_path/css/pace.css");
+	gexport_copy_asset("$root_path/include/fa/css/all.css", "$export_path/css/all.css");
 
 	// fonts
-	copy("$root_path/include/fa/webfonts/fa-solid-900.ttf", "$export_path/webfonts/fa-solid-900.ttf");
-	copy("$root_path/include/fa/webfonts/fa-solid-900.woff", "$export_path/webfonts/fa-solid-900.woff");
-	copy("$root_path/include/fa/webfonts/fa-solid-900.woff2", "$export_path/webfonts/fa-solid-900.woff2");
+	gexport_copy_asset("$root_path/include/fa/webfonts/fa-solid-900.ttf", "$export_path/webfonts/fa-solid-900.ttf");
+	gexport_copy_asset("$root_path/include/fa/webfonts/fa-solid-900.woff", "$export_path/webfonts/fa-solid-900.woff");
+	gexport_copy_asset("$root_path/include/fa/webfonts/fa-solid-900.woff2", "$export_path/webfonts/fa-solid-900.woff2");
 
 	// images for html
-	copy("$root_path/images/favicon.ico", "$export_path/images/favicon.ico");
+	gexport_copy_asset("$root_path/images/favicon.ico", "$export_path/images/favicon.ico");
 
-	copy("$root_path/images/tree.png", "$export_path/images/tree.png");
-	copy("$root_path/images/server.png", "$export_path/images/server.png");
-	copy("$root_path/images/server_chart_curve.png", "$export_path/images/server_chart_curve.png");
-	copy("$root_path/images/server_chart.png", "$export_path/images/server_chart.png");
-	copy("$root_path/images/server_dataquery.png", "$export_path/images/server_dataquery.png");
-	copy("$root_path/images/site.png", "$export_path/images/site.png");
-	copy("$root_path/images/device_template.png", "$export_path/images/device_template.png");
-	copy("$root_path/images/server_table.png", "$export_path/images/server_table.png");
-	copy("$root_path/images/server_graph_template.png", "$export_path/images/server_graph_template.png");
-	copy("$root_path/include/themes/$theme/images/cacti_logo.svg", "$export_path/images/cacti_logo.svg");
+	gexport_copy_asset("$root_path/images/tree.png", "$export_path/images/tree.png");
+	gexport_copy_asset("$root_path/images/server.png", "$export_path/images/server.png");
+	gexport_copy_asset("$root_path/images/server_chart_curve.png", "$export_path/images/server_chart_curve.png");
+	gexport_copy_asset("$root_path/images/server_chart.png", "$export_path/images/server_chart.png");
+	gexport_copy_asset("$root_path/images/server_dataquery.png", "$export_path/images/server_dataquery.png");
+	gexport_copy_asset("$root_path/images/site.png", "$export_path/images/site.png");
+	gexport_copy_asset("$root_path/images/device_template.png", "$export_path/images/device_template.png");
+	gexport_copy_asset("$root_path/images/server_table.png", "$export_path/images/server_table.png");
+	gexport_copy_asset("$root_path/images/server_graph_template.png", "$export_path/images/server_graph_template.png");
+	gexport_copy_asset("$root_path/include/themes/$theme/images/cacti_logo.svg", "$export_path/images/cacti_logo.svg");
 
 	// jstree theme files
 	$files = ['32px.png', '40px.png', 'style.css', 'throbber.gif'];
 
 	foreach ($files as $file) {
-		copy("$root_path/include/themes/$theme/default/$file", "$export_path/css/default/$file");
+		gexport_copy_asset("$root_path/include/themes/$theme/default/$file", "$export_path/css/default/$file");
 	}
 
 	$directory   = "$root_path/include/themes/$theme/images";
@@ -2817,6 +2826,28 @@ function create_export_directory_structure(&$export, $root_path, $export_path) {
 		$file = basename($file);
 		copy("$root_path/include/fa/svgs/$file", "$export_path/svgs/$file");
 	}
+}
+
+/**
+ * Copies one Cacti web asset into the export. Distribution packages such as
+ * Debian and Ubuntu leave out some of the bundled fonts and stylesheets, so a
+ * missing source is skipped with a debug message instead of a PHP warning.
+ * Called from create_export_directory_structure() for every asset.
+ *
+ * @param string $source The asset path inside the Cacti install.
+ * @param string $target The destination path inside the export.
+ *
+ * @return bool True when the asset was copied, false when it was missing or
+ *              the copy failed.
+ */
+function gexport_copy_asset(string $source, string $target): bool {
+	if (!is_file($source) || !is_readable($source)) {
+		export_debug("Skipping missing asset '" . $source . "'");
+
+		return false;
+	}
+
+	return copy($source, $target);
 }
 
 /**
