@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:13-0400\nPO-Revision-Date: 2026-11-26 01:18+0000\nLast-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\nLanguage-Team: Swedish <https://translate.cacti.net/projects/cacti/gexport/sv/>\nLanguage: sv-SE\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-10-07 16:13-0400\n"
+"PO-Revision-Date: 2026-11-26 01:18+0000\n"
+"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"Language-Team: Swedish <https://translate.cacti.net/projects/cacti/gexport/sv/>\n"
+"Language: sv-SE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: gexport.php
 msgid "Delete"
@@ -565,8 +577,8 @@ msgid "FTP"
 msgstr "FTP"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -765,7 +777,7 @@ msgstr "Rensa katalogen"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "Markera kryssrutan om grafexporten ska rensa målkatalogen innan den fylls med data."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "Exportkatalog"
 
@@ -773,7 +785,7 @@ msgstr "Exportkatalog"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "Det här är katalogen, antingen på det lokala systemet eller på fjärrsystemet, som innehåller de exporterade data."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "Lokal arbetskatalog"
 
@@ -793,7 +805,7 @@ msgstr "Rensa fjärrkatalogen"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "Markera detta om du vill ta bort befintliga filer i FTP-fjärrkatalogen. Alternativet används endast med PHP:s inbyggda FTP-funktioner."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "Fjärrvärd"
 
@@ -817,7 +829,7 @@ msgstr "Använd passivt läge"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "Markera det här om du vill ansluta i passivt läge till FTP-servern."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "Användare"
 
@@ -852,3 +864,19 @@ msgstr "(Redigera)"
 #: setup.php
 msgid "Actions"
 msgstr "Åtgärder"
+
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
