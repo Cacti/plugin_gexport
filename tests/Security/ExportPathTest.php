@@ -326,3 +326,16 @@ it('deletes only through the canonical path', function () {
 		->and(delTree($this->work . '/exports/site', true))->toBe(0)
 		->and(scandir($this->work . '/exports/site'))->toBe(['.', '..']);
 });
+
+it('removes a link from the staging directory without emptying its target', function () {
+	mkdir($this->work . '/stage/graphs', 0777, true);
+	file_put_contents($this->work . '/stage/graphs/a.png', 'png');
+	symlink($this->cacti . '/rra', $this->work . '/stage/graphs/rra-link');
+
+	$export = gexport_test_path_export('/srv/graphs', ['export_temp_directory' => $this->work]);
+
+	export_post_ftp_upload($export, $this->work . '/stage');
+
+	expect(file_exists($this->work . '/stage'))->toBeFalse()
+		->and(scandir($this->cacti . '/rra'))->toBe(['.', '..', 'keep.rrd']);
+});

@@ -2074,13 +2074,14 @@ function export_post_ftp_upload(&$export, $stExportDir) {
 		while (($file = readdir($dh)) !== false) {
 			$filePath = $stExportDir . '/' . $file;
 
-			if ($file != '.' && $file != '..' && !is_dir($filePath)) {
+			// a link is removed, never followed into its target
+			if ($file != '.' && $file != '..' && (is_link($filePath) || !is_dir($filePath))) {
 				export_log("Removing Local File '" . $file . "'");
 				unlink($filePath);
 			}
 
 			// if the directory turns out to be a sub-directory, delete it too
-			if ($file != '.' && $file != '..' && is_dir($filePath)) {
+			if ($file != '.' && $file != '..' && !is_link($filePath) && is_dir($filePath)) {
 				export_log("Removing Local Directory '" . $filePath . "'");
 				export_post_ftp_upload($export, $filePath);
 			}

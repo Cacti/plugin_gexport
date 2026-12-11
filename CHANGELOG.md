@@ -16,7 +16,7 @@
 * security: Note in the README that the Export Cacti Graphs Settings realm amounts to administrator access
 * security: Add a version-safe CSP nonce (`plugin_gexport_csp_nonce()`) to every inline `<script>` tag so pages stay compatible with Cacti's Content-Security-Policy nonce enforcement, while falling back cleanly on older Cacti releases that lack the `CactiSecureHeaders` class
 * security: Replace the confirmation pages' inline `onClick='cactiReturnTo()'` Cancel buttons with the CSP-safe `cactiReturnTo` class, and move the filter selects' inline onChange handlers into the ready block, so the pages no longer trip Cacti's Content-Security-Policy script-src-attr directive; see the README for the one-time `applySkin()` snippet needed when running Cacti below 1.2.31
-* security: Canonicalize the export directory before the system and Cacti path checks, and check it before anything is written; Clear Directory now empties only the checked directory
+* security: Canonicalize the export directory before the system and Cacti path checks, and check it before anything is written; Clear Directory now empties only the checked directory, and the staging clean-up removes links without following them
 * security: Pass the NcFTP password in a private login file instead of on the ncftpput command line
 * issue#58: Write the combined `stats_export` value that Cacti's `ss_export()` script server function reads, so the Export statistics graph no longer shows zero
 * issue#59: Skip theme and font files that distribution packages, such as Debian and Ubuntu, leave out, instead of logging PHP warnings on every export
