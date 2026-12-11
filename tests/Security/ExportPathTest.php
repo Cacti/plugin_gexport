@@ -355,6 +355,10 @@ it('checks the system paths', function (string $path, string $expected) {
 	'program x86'  => ['C:\\Program Files (x86)\\Cacti', "Export path 'C:\\Program Files (x86)\\Cacti' is within a system path 'program files (x86)'.  Can not continue."],
 	'programdata'  => ['D:/ProgramData/graphs', "Export path 'D:/ProgramData/graphs' is within a system path 'programdata'.  Can not continue."],
 	'network share'=> ['\\\\host\\c$\\Windows\\x', "Export path '\\\\host\\c$\\Windows\\x' is within a system path 'windows'.  Can not continue."],
+	'drive root'   => ['D:\\', "Export path 'D:\\' is a drive, share or users directory.  Can not continue."],
+	'share root'   => ['//host/graphs', "Export path '//host/graphs' is a drive, share or users directory.  Can not continue."],
+	'users'        => ['C:/Users', "Export path 'C:/Users' is a drive, share or users directory.  Can not continue."],
+	'below users'  => ['C:/Users/cacti/graphs', ''],
 	'windows-like' => ['/srv/windows-shares', ''],
 	'not at root'  => ['D:/exports/windows', ''],
 ]);
@@ -411,70 +415,61 @@ it('removes a link from the staging directory without emptying its target', func
 		->and(scandir($this->cacti . '/rra'))->toBe(['.', '..', 'keep.rrd']);
 });
 
-it('creates a new staging directory with mode 0700', function () {
-	$path = $this->work . '/scratch/cacti-rsync-temp-12';
+it('creates a fresh staging directory with a random name and mode 0700', function () {
+	$first  = gexport_create_staging_directory($this->work . '/scratch', 'cacti-rsync-temp-12');
+	$second = gexport_create_staging_directory($this->work . '/scratch', 'cacti-rsync-temp-12');
 
-	expect(gexport_prepare_staging_directory($path))->toBe('')
-		->and(fileperms($path) & 0777)->toBe(0700);
+	expect($first['problem'])->toBe('')
+		->and($first['path'])->toMatch('#/scratch/cacti-rsync-temp-12-[0-9a-f]{16}$#')
+		->and($second['path'])->not->toBe($first['path'])
+		->and(fileperms($first['path']) & 0777)->toBe(0700)
+		->and(fileperms($this->work . '/scratch') & 0777)->toBe(0700);
 });
 
-it('limits an existing staging directory of the export user to mode 0700', function () {
-	$path = $this->work . '/cacti-rsync-temp-12';
+it('refuses a staging directory that is not owned by the user running the export', function () {
+	$staging = gexport_create_staging_directory($this->work, 'cacti-scp-temp-12', getmyuid() + 1);
 
-	mkdir($path);
-	chmod($path, 0770);
-
-	expect(gexport_prepare_staging_directory($path))->toBe('');
-
-	clearstatcache();
-
-	expect(fileperms($path) & 0777)->toBe(0700);
+	expect($staging['problem'])->toBe("Staging directory '" . $staging['path'] . "' is not a directory owned by the user running the export.  Export can not continue.");
 });
 
-it('refuses a staging directory that is a link or not a directory', function (string $kind) {
-	$path = $this->work . '/cacti-scp-temp-12';
+it('refuses to stage an export when the user running it can not be determined', function () {
+	expect(gexport_create_staging_directory($this->work, 'cacti-scp-temp-12', -1))->toBe([
+		'path'    => '',
+		'problem' => 'Unable to determine the user running the export, so its staging directory can not be checked.  Export can not continue.',
+	])->and(glob($this->work . '/cacti-scp-temp-12-*'))->toBe([]);
+});
 
-	if ($kind == 'link') {
-		symlink($this->work . '/exports', $path);
-	} else {
-		file_put_contents($path, '');
-	}
-
-	expect(gexport_prepare_staging_directory($path))
-		->toBe("Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.")
-		->and(scandir($this->work . '/exports'))->toBe(['.', '..']);
-})->with(['link', 'file']);
-
-it('refuses an existing staging directory owned by another user', function () {
-	$path = $this->work . '/cacti-scp-temp-12';
-
-	mkdir($path);
-
-	expect(gexport_prepare_staging_directory($path, fileowner($path) + 1))
-		->toBe("Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.");
+it('finds the user running the export without the POSIX functions', function () {
+	expect(gexport_effective_uid(false))->toBe(posix_geteuid())
+		->and(gexport_effective_uid())->toBe(posix_geteuid());
 });
 
 it('refuses a staging directory that can not be created', function () {
 	file_put_contents($this->work . '/scratch', '');
 
-	expect(gexport_prepare_staging_directory($this->work . '/scratch/cacti-scp-temp-12'))
-		->toBe("Unable to create the staging directory '" . $this->work . "/scratch/cacti-scp-temp-12'.  Export can not continue.");
+	expect(gexport_create_staging_directory($this->work . '/scratch', 'cacti-scp-temp-12'))->toBe([
+		'path'    => '',
+		'problem' => "Unable to create a staging directory in '" . $this->work . "/scratch'.  Export can not continue.",
+	]);
 });
 
-it('refuses to run a remote export whose staging directory is a link', function () {
-	symlink($this->work . '/exports', $this->work . '/cacti-rsync-temp-12');
+it('does not use a directory placed at the old fixed staging name, and removes its own', function () {
+	symlink($this->work . '/exports', $this->work . '/cacti-ftp-temp-12');
 
-	$export = gexport_test_path_export('/srv/graphs', [
-		'export_type'           => 'rsync',
-		'export_args'           => '-zav',
-		'export_host'           => 'backup.example.com',
+	$export = gexport_test_path_export('/upload', [
+		'export_type'           => 'ftp_nc',
+		'export_host'           => 'ftp.example.com',
 		'export_user'           => 'cacti',
+		'export_password'       => "secret\nline",
+		'export_port'           => '21',
+		'export_passive'        => 'on',
 		'export_temp_directory' => $this->work,
 	]);
 
-	expect(run_export($export))->toBe(0)
-		->and(gexport_test_recorded_error())->toContain('is not a directory owned by the user running the export')
-		->and(scandir($this->work . '/exports'))->toBe(['.', '..']);
+	run_export($export);
+
+	expect(scandir($this->work . '/exports'))->toBe(['.', '..'])
+		->and(glob($this->work . '/cacti-ftp-temp-12-*'))->toBe([]);
 });
 
 it('records an NcFTP export as failed when the login file can not be written', function () {
@@ -494,4 +489,11 @@ it('records an NcFTP export as failed when the login file can not be written', f
 
 	expect(gexport_test_recorded_error())->toContain('Unable to write the ncftpput login file')
 		->and(end($status)['sql'])->toContain('status = 2');
+});
+
+it('refuses the home directory of the user running the export', function () {
+	$home = posix_getpwuid(posix_geteuid())['dir'];
+
+	expect(check_system_paths($home))->toContain('Can not continue.')
+		->and(check_system_paths($home . '/cacti-graphs-' . uniqid()))->not->toContain('home directory of the user');
 });

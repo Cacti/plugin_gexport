@@ -239,9 +239,15 @@ function run_export(&$export) {
 	$checked   = gexport_check_export_path($directory);
 	$problem   = $checked['problem'];
 
+	$stExportDir = $checked['path'];
+
 	if ($problem === '' && $export['export_type'] != 'local') {
-		// the staging directory itself is left unresolved, so a link in its place is seen and refused
-		$problem = gexport_prepare_staging_directory(gexport_canonical_path(dirname($directory)) . DIRECTORY_SEPARATOR . basename($directory));
+		$staging     = gexport_create_staging_directory(gexport_canonical_path(dirname($directory)), basename($directory));
+		$problem     = $staging['problem'];
+		$stExportDir = $staging['path'];
+
+		// also removed if a transfer stops the run with export_fatal()
+		register_shutdown_function('delTree', $stExportDir);
 	}
 
 	if ($problem !== '') {
@@ -249,8 +255,6 @@ function run_export(&$export) {
 
 		return 0;
 	}
-
-	$stExportDir = $checked['path'];
 
 	db_execute_prepared('UPDATE graph_exports
 		SET export_pid = ?, status = 1, last_started=NOW()
@@ -321,6 +325,10 @@ function run_export(&$export) {
 	}
 
 	db_execute_prepared('UPDATE graph_exports SET export_pid = 0 WHERE id = ?', [$export['id']]);
+
+	if ($export['export_type'] != 'local') {
+		delTree($stExportDir);
+	}
 
 	config_export_stats($export, $exported);
 
@@ -1111,6 +1119,20 @@ function check_system_paths(string $export_path, string $file_root = ''): string
 		return "Export path '" . $export_path . "' is within a system path '" . strtolower($matches[1]) . "'.  Can not continue.";
 	}
 
+	// a whole drive or network share, or the Windows users directory itself
+	if (preg_match('#^(?:[a-z]:|//[^/]+/[^/]+)(/users)?/?$#i', str_replace('\\', '/', $export_path))) {
+		return "Export path '" . $export_path . "' is a drive, share or users directory.  Can not continue.";
+	}
+
+	// the home directory of the user running the export holds its SSH keys
+	$account = function_exists('posix_getpwuid') ? posix_getpwuid(posix_geteuid()) : false;
+
+	foreach (gexport_path_forms(is_array($account) && $account['dir'] != '' ? $account['dir'] : '') as $home) {
+		if ($home !== '' && strcasecmp(rtrim($export_path, '/'), $home) == 0) {
+			return "Export path '" . $export_path . "' is the home directory of the user running the export.  Can not continue.";
+		}
+	}
+
 	// shared top-level directories, which Clear Directory would empty
 	$shared_paths = ['/home', '/media', '/mnt', '/opt', '/srv', '/tmp'];
 
@@ -1160,50 +1182,90 @@ function check_system_paths(string $export_path, string $file_root = ''): string
 }
 
 /**
- * Makes sure the staging directory of a remote export belongs to the user
- * running the export before anything is written to it: a new one is
- * created with an exclusive mkdir() and mode 0700, and an existing one
- * must be a real directory, not a link, owned by this user, and is then
- * limited to mode 0700. The directory name is fixed per export, so
- * another local user could otherwise create it in a shared temporary
- * directory first. Called from run_export() with the staging path.
+ * Returns the user id the export runs as: from posix_geteuid(), or, where
+ * PHP has no POSIX functions, from the owner of a new temporary file.
+ * Called from gexport_create_staging_directory().
  *
- * @param string $path  The staging directory, with its parent canonical
- *                      and its own name not resolved.
- * @param int    $owner The user id that must own an existing directory;
- *                      -1 for the user running the export. Ownership is
- *                      not checked where PHP has no POSIX functions, as
- *                      on Windows.
+ * @param bool $posix Whether posix_geteuid() may be used; false tests the
+ *                    temporary file fallback.
  *
- * @return string Why the directory can not be used, or '' when it can.
+ * @return int The user id, or -1 when it can not be determined.
  */
-function gexport_prepare_staging_directory(string $path, int $owner = -1): string {
+function gexport_effective_uid(bool $posix = true): int {
+	if ($posix && function_exists('posix_geteuid')) {
+		return posix_geteuid();
+	}
+
+	$probe = tempnam(sys_get_temp_dir(), 'gexport-uid-');
+
+	if ($probe === false) {
+		return -1; // @codeCoverageIgnore
+	}
+
+	$owner = fileowner($probe);
+
+	unlink($probe);
+
+	return $owner === false ? -1 : $owner;
+}
+
+/**
+ * Creates a new staging directory for a remote export, with a random name,
+ * an exclusive mkdir() and mode 0700, so nothing another local user placed
+ * in a shared temporary directory is written to, uploaded or deleted. The
+ * new directory is then checked to be a directory owned by the user
+ * running the export; where that user can not be determined, outside
+ * Windows, the export is refused. Called from run_export(), which removes
+ * the directory when the run ends.
+ *
+ * @param string   $parent The canonical directory to create it in, such as
+ *                         the Local Scratch Directory, which is created
+ *                         with mode 0700 if it does not exist yet.
+ * @param string   $name   The name to give it, before the random suffix.
+ * @param int|null $owner  The user id that must own it, or null for the
+ *                         user running the export; -1 when it is unknown.
+ *
+ * @return array{path: string, problem: string} The staging directory, and
+ *                                              why it can not be used, or
+ *                                              '' when it can.
+ */
+function gexport_create_staging_directory(string $parent, string $name, ?int $owner = null): array {
+	$owner   = $owner ?? gexport_effective_uid();
+	$windows = PHP_OS_FAMILY === 'Windows';
+
+	if ($owner < 0 && !$windows) {
+		return [
+			'path'    => '',
+			'problem' => 'Unable to determine the user running the export, so its staging directory can not be checked.  Export can not continue.',
+		];
+	}
+
 	clearstatcache();
 
-	if (!file_exists($path) && !is_link($path)) {
-		$ancestor = dirname($path);
+	$ancestor = $parent;
 
-		while (!file_exists($ancestor) && dirname($ancestor) !== $ancestor) {
-			$ancestor = dirname($ancestor);
-		}
-
-		// recursive, for a Local Scratch Directory that does not exist yet; mkdir() still fails if the directory appears meanwhile
-		if (!is_dir($ancestor) || !is_writable($ancestor) || !mkdir($path, 0700, true)) {
-			return "Unable to create the staging directory '" . $path . "'.  Export can not continue.";
-		}
-
-		return '';
+	while (!file_exists($ancestor) && dirname($ancestor) !== $ancestor) {
+		$ancestor = dirname($ancestor);
 	}
 
-	if ($owner < 0 && function_exists('posix_geteuid')) {
-		$owner = posix_geteuid();
+	$path = $parent . DIRECTORY_SEPARATOR . $name . '-' . bin2hex(random_bytes(8));
+
+	// mkdir() of the new name fails if anything already exists there
+	if (!is_dir($ancestor) || !is_writable($ancestor) || (!is_dir($parent) && !mkdir($parent, 0700, true)) || !mkdir($path, 0700)) {
+		return [
+			'path'    => '',
+			'problem' => "Unable to create a staging directory in '" . $parent . "'.  Export can not continue.",
+		];
 	}
 
-	if (is_link($path) || !is_dir($path) || ($owner >= 0 && fileowner($path) !== $owner) || !chmod($path, 0700)) {
-		return "Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.";
+	if (is_link($path) || !is_dir($path) || (!$windows && fileowner($path) !== $owner)) {
+		return [
+			'path'    => $path,
+			'problem' => "Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.",
+		];
 	}
 
-	return '';
+	return ['path' => $path, 'problem' => ''];
 }
 
 /**
