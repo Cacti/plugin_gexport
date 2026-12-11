@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:13-0400\nPO-Revision-Date: 2026-11-26 01:18+0000\nLast-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\nLanguage-Team: Polish <https://translate.cacti.net/projects/cacti/gexport/pl/>\nLanguage: pl-PL\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=3; plural=n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-10-07 16:13-0400\n"
+"PO-Revision-Date: 2026-11-26 01:18+0000\n"
+"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"Language-Team: Polish <https://translate.cacti.net/projects/cacti/gexport/pl/>\n"
+"Language: pl-PL\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: gexport.php
 msgid "Delete"
@@ -569,8 +581,8 @@ msgid "FTP"
 msgstr "FTP"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -769,7 +781,7 @@ msgstr "Wyczyść katalog"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "Zaznacz to pole wyboru, jeśli chcesz, aby ten eksport wykresów wyczyścił katalog docelowy przed zapełnieniem."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "Katalog eksportowy"
 
@@ -777,7 +789,7 @@ msgstr "Katalog eksportowy"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "Jest to katalog, zarówno w systemie lokalnym, jak i zdalnym, który będzie zawierał eksportowane dane."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "Lokalny katalog zadrapań"
 
@@ -797,7 +809,7 @@ msgstr "Oczyść katalog zdalny"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "Sprawdź, czy chcesz usunąć istniejące pliki w zdalnym katalogu FTP. Opcja ta jest używana tylko w przypadku korzystania z wbudowanych funkcji ftp w PHP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "Zdalny gospodarz"
 
@@ -821,7 +833,7 @@ msgstr "Użycie trybu pasywnego"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "Sprawdź to, jeśli chcesz połączyć się w trybie pasywnym z serwerem FTP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "Użytkownik"
 
@@ -856,3 +868,19 @@ msgstr "(Edytuj)"
 #: setup.php
 msgid "Actions"
 msgstr "Akcje"
+
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
