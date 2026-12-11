@@ -592,8 +592,8 @@ msgid "FTP"
 msgstr "بروتوكول نقل الملفات"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -792,7 +792,7 @@ msgstr "دليل التصدير"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "حدد مربع الاختيار هذا إذا كنت ترغب في تمكين تعريف تصدير الرسم البياني هذا."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "دليل التصدير"
 
@@ -800,7 +800,7 @@ msgstr "دليل التصدير"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "هذا هو الدليل ، سواء على النظام المحلي أو على النظام البعيد ، والذي سيحتوي على البيانات التي تم تصديرها."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "دليل الصفر المحلية"
 
@@ -820,7 +820,7 @@ msgstr "تعقيم الدليل البعيد"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "تحقق من هذا إذا كنت تريد حذف أي ملفات موجودة في الدليل البعيد FTP. هذا الخيار قيد الاستخدام فقط عند استخدام وظائف ftp المضمنة في PHP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "المضيف البعيد"
 
@@ -844,7 +844,7 @@ msgstr "استخدام الوضع السلبي"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "تحقق من هذا إذا كنت تريد الاتصال في الوضع السلبي بخادم FTP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "المستخدم"
 
@@ -880,3 +880,18 @@ msgstr "(تعديل)"
 msgid "Actions"
 msgstr "أفعال"
 
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
