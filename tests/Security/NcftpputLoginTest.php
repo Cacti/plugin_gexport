@@ -53,7 +53,7 @@ file_put_contents(getenv('GEXPORT_NCFTP_LOG'), json_encode([
 FAKE;
 
 	file_put_contents($this->work . '/bin/ncftpput', '#!' . PHP_BINARY . "\n" . $fake);
-	chmod($this->work . '/bin/ncftpput', 0755);
+	chmod($this->work . '/bin/ncftpput', 0700);
 
 	putenv('PATH=' . $this->work . '/bin:' . $this->path);
 	putenv('GEXPORT_NCFTP_LOG=' . $this->log);
@@ -77,7 +77,7 @@ afterEach(function () {
 });
 
 it('keeps the password off the ncftpput command line', function () {
-	export_ftp_ncftpput_execute($this->work . '/stage');
+	expect(export_ftp_ncftpput_execute($this->work . '/stage'))->toBe('');
 
 	$run = json_decode((string) file_get_contents($this->log), true);
 
@@ -113,9 +113,8 @@ it('names the remote directory and the files to upload as separate arguments', f
 it('does not run ncftpput when a login value holds a line break', function () {
 	$GLOBALS['aFtpExport']['password'] = "secret\nhost elsewhere.example.com";
 
-	export_ftp_ncftpput_execute($this->work . '/stage');
-
-	expect(file_exists($this->log))->toBeFalse()
-		->and($GLOBALS['__test_cacti_log'])->toContain('ERROR: Unable to write the ncftpput login file')
+	expect(export_ftp_ncftpput_execute($this->work . '/stage'))->toContain('Unable to write the ncftpput login file')
+		->and(export_ftp_ncftpput_execute($this->work . '/missing'))->toBe('Export directory does not exist for ncftpput.')
+		->and(file_exists($this->log))->toBeFalse()
 		->and(glob(rtrim(sys_get_temp_dir(), '/') . '/gexport-ncftp-*/login.cfg') ?: [])->toBeEmpty();
 });

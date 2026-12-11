@@ -213,16 +213,10 @@ function run_export(&$export) {
 	global $export_path;
 
 	$exported = 0;
-
-	$problem = gexport_export_config_problem($export);
+	$problem  = gexport_export_config_problem($export);
 
 	if ($problem !== '') {
-		export_recordlog('ERROR: Graph Export ' . $export['id'] . ' not run. ' . $problem, POLLER_VERBOSITY_NONE);
-
-		db_execute_prepared('UPDATE graph_exports
-			SET last_error = ?, last_errored = NOW(), status = 2
-			WHERE id = ?',
-			[$problem, $export['id']]);
+		gexport_record_failure($export, $problem);
 
 		return 0;
 	}
@@ -241,15 +235,17 @@ function run_export(&$export) {
 	 * Resolve and check the export directory before anything is created,
 	 * copied or deleted, so every later step works on the checked path.
 	 */
-	$checked = gexport_check_export_path(gexport_export_directory($export));
+	$directory = gexport_export_directory($export);
+	$checked   = gexport_check_export_path($directory);
+	$problem   = $checked['problem'];
 
-	if ($checked['problem'] !== '') {
-		export_recordlog('ERROR: Graph Export ' . $export['id'] . ' not run. ' . $checked['problem'], POLLER_VERBOSITY_NONE);
+	if ($problem === '' && $export['export_type'] != 'local') {
+		// the staging directory itself is left unresolved, so a link in its place is seen and refused
+		$problem = gexport_prepare_staging_directory(gexport_canonical_path(dirname($directory)) . DIRECTORY_SEPARATOR . basename($directory));
+	}
 
-		db_execute_prepared('UPDATE graph_exports
-			SET last_error = ?, last_errored = NOW(), status = 2
-			WHERE id = ?',
-			[$checked['problem'], $export['id']]);
+	if ($problem !== '') {
+		gexport_record_failure($export, $problem);
 
 		return 0;
 	}
@@ -300,7 +296,7 @@ function run_export(&$export) {
 			export_pre_ftp_upload($export);
 
 			export_log('Using ncftpput.');
-			export_ftp_ncftpput_execute($stExportDir);
+			$problem = export_ftp_ncftpput_execute($stExportDir);
 			export_post_ftp_upload($export, $stExportDir);
 
 			break;
@@ -328,7 +324,31 @@ function run_export(&$export) {
 
 	config_export_stats($export, $exported);
 
+	// a transfer that could not start is recorded after the run statistics, which mark the run as finished
+	if ($problem !== '') {
+		gexport_record_failure($export, $problem);
+	}
+
 	return $exported;
+}
+
+/**
+ * Logs why an export did not run or did not finish, and records it as the
+ * export's last error with the error status shown in the Graph Exports
+ * console. Called from run_export().
+ *
+ * @param array  $export  The graph_exports row.
+ * @param string $problem Why the export failed.
+ *
+ * @return void
+ */
+function gexport_record_failure(array $export, string $problem): void {
+	export_recordlog('ERROR: Graph Export ' . $export['id'] . ' not run. ' . $problem, POLLER_VERBOSITY_NONE);
+
+	db_execute_prepared('UPDATE graph_exports
+		SET last_error = ?, last_errored = NOW(), status = 2
+		WHERE id = ?',
+		[$problem, $export['id']]);
 }
 
 /**
@@ -867,7 +887,7 @@ function gexport_export_directory(array $export): string {
 	}
 
 	if ($type == 'ftp' || $type == 'sftp' || $config['cacti_server_os'] == 'win32') {
-		return getenv('TEMP') . '/' . $prefix . $export['id'];
+		return rtrim(sys_get_temp_dir(), '/\\') . '/' . $prefix . $export['id'];
 	}
 
 	return '/tmp/' . $prefix . $export['id'];
@@ -925,7 +945,7 @@ function gexport_canonical_path(string $path): string {
 /**
  * Canonicalizes an export directory and checks it against the Cacti and
  * system path rules, so the checks see the directory that would really be
- * written and not only the configured string. Called from run_export()
+ * written rather than the configured string. Called from run_export()
  * before anything is created, copied or deleted.
  *
  * @param string $export_path The configured export directory.
@@ -963,28 +983,56 @@ function gexport_check_export_path(string $export_path): array {
 		$problem = check_system_paths($canonical);
 	}
 
-	/*
-	 * Check the configured form as well, so a path refused before is still
-	 * refused where a protected directory is itself a link, such as /etc
-	 * resolving to /private/etc.
-	 */
-	if ($problem === '') {
-		$problem = check_cacti_paths($config['base_path'], $export_path);
-	}
-
-	if ($problem === '') {
-		$problem = check_system_paths($export_path);
-	}
-
 	return ['path' => $canonical, 'problem' => $problem];
+}
+
+/**
+ * Returns a directory in the forms a canonical path may take: as given
+ * and, when it exists, as realpath() resolves it, so a protected directory
+ * that is itself a link, such as /etc resolving to /private/etc, is still
+ * matched. Called from check_cacti_paths() and check_system_paths().
+ *
+ * @param string $path The directory.
+ *
+ * @return array<int, string> The distinct forms, without a trailing
+ *                            separator.
+ */
+function gexport_path_forms(string $path): array {
+	$forms = [rtrim($path, '/\\')];
+	$real  = realpath($path);
+
+	if ($real !== false) {
+		$forms[] = rtrim($real, '/\\');
+	}
+
+	return array_values(array_unique($forms));
+}
+
+/**
+ * Reports whether a path is a directory or lies below it, comparing whole
+ * path segments without regard to case, so '/opt/cacti/logs' is not within
+ * '/opt/cacti/log'. Called from check_cacti_paths() and
+ * check_system_paths().
+ *
+ * @param string $path      The path to test.
+ * @param string $directory The directory to test against.
+ *
+ * @return bool True when $path is $directory or lies below it.
+ */
+function gexport_path_is_within(string $path, string $directory): bool {
+	$path      = strtolower(rtrim(str_replace('\\', '/', $path), '/'));
+	$directory = strtolower(rtrim(str_replace('\\', '/', $directory), '/'));
+
+	return $path === $directory || str_starts_with($path, $directory . '/');
 }
 
 /**
  * This function is looking for bad export paths that can potentially get
  * the user in trouble. We avoid paths that can get erased by accident,
  * such as being within, equal to, or a parent of the Cacti install's own
- * system directories. Called from gexport_check_export_path() with the
- * canonical export path.
+ * system directories. Directories are compared as whole path segments,
+ * in both their configured and resolved forms. Called from
+ * gexport_check_export_path() with the canonical export path.
  *
  * @param string $root_path   The canonical Cacti install path.
  * @param string $export_path The canonical export path to validate.
@@ -992,35 +1040,42 @@ function gexport_check_export_path(string $export_path): array {
  * @return string Why the export path can not be used, or '' when it can.
  */
 function check_cacti_paths(string $root_path, string $export_path): string {
-	// check for bad directories within the cacti path
-	if (strcasecmp($root_path, $export_path) < 0) {
-		$cacti_system_paths = [
-			'include',
-			'lib',
-			'install',
-			'rra',
-			'log',
-			'scripts',
-			'plugins',
-			'images',
-			'resource'];
+	$cacti_system_paths = [
+		'cache',
+		'cli',
+		'docs',
+		'formats',
+		'images',
+		'include',
+		'install',
+		'lib',
+		'locales',
+		'log',
+		'mibs',
+		'plugins',
+		'resource',
+		'rra',
+		'scripts',
+		'service'];
 
-		foreach ($cacti_system_paths as $cacti_system_path) {
-			if (substr_count(strtolower($export_path), strtolower($cacti_system_path)) > 0) {
+	foreach ($cacti_system_paths as $cacti_system_path) {
+		foreach (gexport_path_forms($root_path . '/' . $cacti_system_path) as $protected) {
+			if (gexport_path_is_within($export_path, $protected)) {
 				return "Export path '" . $export_path . "' is potentially within a Cacti system path '" . $cacti_system_path . "'.  Can not continue.";
 			}
 		}
 	}
 
-	// can not be the web root
-	if ((strcasecmp($root_path, $export_path) == 0) &&
-		(read_config_option('export_type') == 'local')) {
-		return "Export path '" . $export_path . "' is the Cacti web root.  Can not continue.";
-	}
+	foreach (gexport_path_forms($root_path) as $root) {
+		// can not be the web root
+		if (strcasecmp(rtrim($export_path, '/\\'), $root) == 0) {
+			return "Export path '" . $export_path . "' is the Cacti web root.  Can not continue.";
+		}
 
-	// can not be a parent of the Cacti web root
-	if (strncasecmp($root_path, $export_path, strlen($export_path)) == 0) {
-		return "Export path '" . $export_path . "' is a parent folder from the Cacti web root.  Can not continue.";
+		// can not be a parent of the Cacti web root
+		if (gexport_path_is_within($root, $export_path)) {
+			return "Export path '" . $export_path . "' is a parent folder from the Cacti web root.  Can not continue.";
+		}
 	}
 
 	return '';
@@ -1028,15 +1083,30 @@ function check_cacti_paths(string $root_path, string $export_path): string {
 
 /**
  * Prevents exporting to well-known operating system directories (e.g.
- * /boot, /etc, Windows/Program Files) by comparing the export path
- * against a denylist. Called from gexport_check_export_path() with the
- * canonical export path.
+ * /boot, /etc, Windows/Program Files). Directories are compared as whole
+ * path segments, in both their configured and resolved forms. Home
+ * directories stay usable where /home is a link into a protected
+ * directory, such as /usr/home on FreeBSD. Called from
+ * gexport_check_export_path() with the canonical export path.
  *
  * @param string $export_path The canonical export path to validate.
+ * @param string $file_root   A directory standing in for the file system
+ *                            root, so the rules can be tested against a
+ *                            prepared tree; '' for the real root.
  *
  * @return string Why the export path can not be used, or '' when it can.
  */
-function check_system_paths(string $export_path): string {
+function check_system_paths(string $export_path, string $file_root = ''): string {
+	if (preg_match('#^[a-z]:/(windows|winnt|program files)(/|$)#i', str_replace('\\', '/', $export_path), $matches)) {
+		return "Export path '" . $export_path . "' is within a system path '" . strtolower($matches[1]) . "'.  Can not continue.";
+	}
+
+	foreach (gexport_path_forms($file_root . '/home') as $home) {
+		if (str_starts_with(strtolower($export_path), strtolower($home) . '/')) {
+			return '';
+		}
+	}
+
 	// don't allow to export to system paths
 	$system_paths = [
 		'/boot',
@@ -1050,19 +1120,53 @@ function check_system_paths(string $export_path): string {
 		'/var/lib',
 		'/var/log',
 		'/root',
-		'/etc',
-		'windows',
-		'winnt',
-		'program files'];
+		'/etc'];
 
 	foreach ($system_paths as $system_path) {
-		if (str_starts_with($system_path, '/')) {
-			if (str_starts_with($export_path, $system_path)) {
+		foreach (gexport_path_forms($file_root . $system_path) as $protected) {
+			if (gexport_path_is_within($export_path, $protected)) {
 				return "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.";
 			}
-		} elseif (substr_count(strtolower($export_path), strtolower($system_path)) > 0) {
-			return "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.";
 		}
+	}
+
+	return '';
+}
+
+/**
+ * Makes sure the staging directory of a remote export belongs to the user
+ * running the export before anything is written to it: a new one is
+ * created with an exclusive mkdir() and mode 0700, and an existing one
+ * must be a real directory, not a link, owned by this user, and is then
+ * limited to mode 0700. The directory name is fixed per export, so
+ * another local user could otherwise create it in a shared temporary
+ * directory first. Called from run_export() with the staging path.
+ *
+ * @param string $path The staging directory, with its parent canonical
+ *                     and its own name not resolved.
+ *
+ * @return string Why the directory can not be used, or '' when it can.
+ */
+function gexport_prepare_staging_directory(string $path): string {
+	clearstatcache();
+
+	if (!file_exists($path) && !is_link($path)) {
+		$ancestor = dirname($path);
+
+		while (!file_exists($ancestor) && dirname($ancestor) !== $ancestor) {
+			$ancestor = dirname($ancestor);
+		}
+
+		// recursive, for a Local Scratch Directory that does not exist yet; mkdir() still fails if the directory appears meanwhile
+		if (!is_dir($ancestor) || !is_writable($ancestor) || !mkdir($path, 0700, true)) {
+			return "Unable to create the staging directory '" . $path . "'.  Export can not continue.";
+		}
+
+		return '';
+	}
+
+	if (is_link($path) || !is_dir($path) || fileowner($path) !== posix_geteuid() || !chmod($path, 0700)) {
+		return "Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.";
 	}
 
 	return '';
@@ -1889,7 +1993,9 @@ function export_ftp_php_uploaddir($dir, $oFtpConnection) {
  *
  * @param string $stExportDir The local directory to transfer.
  *
- * @return void
+ * @return string Why the transfer could not start, or '' when ncftpput
+ *                ran; run_export() records the reason as the export's
+ *                last error.
  *
  * @global array $aFtpExport The FTP connection settings prepared by
  *                           export_pre_ftp_upload().
@@ -1900,9 +2006,7 @@ function export_ftp_ncftpput_execute($stExportDir) {
 	$stExportDir = realpath($stExportDir);
 
 	if ($stExportDir === false) {
-		cacti_log('ERROR: Export directory does not exist for ncftpput', true, 'EXPORT');
-
-		return;
+		return 'Export directory does not exist for ncftpput.';
 	}
 
 	chdir($stExportDir);
@@ -1910,9 +2014,7 @@ function export_ftp_ncftpput_execute($stExportDir) {
 	$login_file = gexport_ncftpput_login_file($aFtpExport);
 
 	if ($login_file === '') {
-		cacti_log('ERROR: Unable to write the ncftpput login file', true, 'EXPORT');
-
-		return;
+		return 'Unable to write the ncftpput login file; the FTP host, user and password can not contain line breaks.';
 	}
 
 	// run the command
@@ -1939,6 +2041,8 @@ function export_ftp_ncftpput_execute($stExportDir) {
 		'Session initialization failed.'];
 
 	export_log('Ncftpput returned: ' . $aNcftpputStatusCodes[$iExecuteReturns]);
+
+	return '';
 }
 
 /**

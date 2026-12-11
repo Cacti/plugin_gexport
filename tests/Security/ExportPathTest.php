@@ -214,15 +214,49 @@ it('refuses a symbolic link that resolves nowhere, since mkdir() would follow it
 		->and(file_exists($this->work . '/missing'))->toBeFalse();
 });
 
-it('still refuses a configured path that names a system directory when it resolves elsewhere', function () {
-	symlink($this->work . '/exports', $this->work . '/windows');
+it('accepts a linked export directory whose real path only resembles a protected name', function () {
+	mkdir($this->work . '/catalog/logs-archive', 0777, true);
+	symlink($this->work . '/catalog/logs-archive', $this->work . '/graphs-link');
 
-	$export = gexport_test_path_export($this->work . '/windows/site');
+	$export = gexport_test_path_export($this->work . '/graphs-link', ['export_clear' => '']);
 
-	expect(run_export($export))->toBe(0)
-		->and(gexport_test_recorded_error())->toBe("Export path '" . $this->work . "/windows/site' is within a system path 'windows'.  Can not continue.")
-		->and(file_exists($this->work . '/exports/site'))->toBeFalse();
+	run_export($export);
+
+	expect(gexport_test_recorded_error())->toBe('')
+		->and(is_file($this->work . '/catalog/logs-archive/index.html'))->toBeTrue();
 });
+
+it('refuses a path in a protected Cacti directory that is itself a link, in either form', function () {
+	mkdir($this->work . '/archive', 0777, true);
+	symlink($this->work . '/archive', $this->cacti . '/log');
+
+	expect(check_cacti_paths($this->cacti, $this->work . '/archive/site'))
+		->toBe("Export path '" . $this->work . "/archive/site' is potentially within a Cacti system path 'log'.  Can not continue.")
+		->and(check_cacti_paths($this->cacti, $this->cacti . '/log/site'))
+		->toBe("Export path '" . $this->cacti . "/log/site' is potentially within a Cacti system path 'log'.  Can not continue.");
+});
+
+it('checks system paths against their resolved forms, and leaves linked home directories usable', function (string $path, string $expected) {
+	$root = $this->work . '/root';
+
+	// /etc and /home are links, as on macOS (/private/etc) and FreeBSD (/usr/home)
+	mkdir($root . '/private/etc', 0777, true);
+	mkdir($root . '/usr/home/cacti', 0777, true);
+	mkdir($root . '/var/logs', 0777, true);
+	symlink($root . '/private/etc', $root . '/etc');
+	symlink($root . '/usr/home', $root . '/home');
+
+	$path     = str_replace('ROOT', $root, $path);
+	$expected = $expected === '' ? '' : "Export path '" . $path . "' is within a system path '" . $expected . "'.  Can not continue.";
+
+	expect(check_system_paths($path, $root))->toBe($expected);
+})->with([
+	'resolved /etc'         => ['ROOT/private/etc/graphs', '/etc'],
+	'home below /usr'       => ['ROOT/usr/home/cacti/graphs', ''],
+	'rest of /usr'          => ['ROOT/usr/share/graphs', '/usr'],
+	'similar name'          => ['ROOT/var/logs/graphs', ''],
+	'protected directory'   => ['ROOT/var/log', '/var/log'],
+]);
 
 it('exports to a normal path that does not exist yet', function () {
 	$export = gexport_test_path_export($this->work . '/exports/./site/', ['export_clear' => '']);
@@ -276,7 +310,11 @@ it('checks the Cacti paths', function (string $path, string $expected) {
 	expect(check_cacti_paths('/opt/cacti', $path))->toBe($expected);
 })->with([
 	'outside'          => ['/srv/graphs', ''],
+	'similar names'    => ['/srv/catalog/logs', ''],
+	'other directory'  => ['/opt/cacti/exports', ''],
 	'system directory' => ['/opt/cacti/log/site', "Export path '/opt/cacti/log/site' is potentially within a Cacti system path 'log'.  Can not continue."],
+	'cli directory'    => ['/opt/cacti/cli', "Export path '/opt/cacti/cli' is potentially within a Cacti system path 'cli'.  Can not continue."],
+	'mibs directory'   => ['/opt/cacti/mibs/x', "Export path '/opt/cacti/mibs/x' is potentially within a Cacti system path 'mibs'.  Can not continue."],
 	'web root'         => ['/opt/cacti', "Export path '/opt/cacti' is the Cacti web root.  Can not continue."],
 	'parent'           => ['/opt', "Export path '/opt' is a parent folder from the Cacti web root.  Can not continue."],
 ]);
@@ -286,7 +324,8 @@ it('checks the system paths', function (string $path, string $expected) {
 })->with([
 	'outside'      => ['/srv/graphs', ''],
 	'unix'         => ['/var/log/graphs', "Export path '/var/log/graphs' is within a system path '/var/log'.  Can not continue."],
-	'windows name' => ['C:/Windows/graphs', "Export path 'C:/Windows/graphs' is within a system path 'windows'.  Can not continue."],
+	'windows name' => ['C:\\Windows\\graphs', "Export path 'C:\\Windows\\graphs' is within a system path 'windows'.  Can not continue."],
+	'windows-like' => ['/srv/windows-shares', ''],
 ]);
 
 it('stages each export type in its own directory', function (array $overrides, string $os, string $expected) {
@@ -294,23 +333,24 @@ it('stages each export type in its own directory', function (array $overrides, s
 
 	$temp = getenv('TEMP');
 
-	putenv('TEMP=/temp');
+	// TEMP is usually unset on Linux; it must not decide where staging goes
+	putenv('TEMP');
 
 	try {
 		$export = gexport_test_path_export('/srv/graphs', $overrides);
 
-		expect(gexport_export_directory($export))->toBe($expected);
+		expect(gexport_export_directory($export))->toBe(str_replace('SYSTEMP', rtrim(sys_get_temp_dir(), '/'), $expected));
 	} finally {
 		putenv($temp === false ? 'TEMP' : 'TEMP=' . $temp);
 	}
 })->with([
 	'local'               => [['export_type' => 'local'], 'unix', '/srv/graphs'],
-	'ftp'                 => [['export_type' => 'ftp'], 'unix', '/temp/cacti-ftp-temp-12'],
-	'ftps'                => [['export_type' => 'sftp'], 'unix', '/temp/cacti-ftp-temp-12'],
+	'ftp'                 => [['export_type' => 'ftp'], 'unix', 'SYSTEMP/cacti-ftp-temp-12'],
+	'ftps'                => [['export_type' => 'sftp'], 'unix', 'SYSTEMP/cacti-ftp-temp-12'],
 	'ncftp'               => [['export_type' => 'ftp_nc'], 'unix', '/tmp/cacti-ftp-temp-12'],
 	'rsync'               => [['export_type' => 'rsync'], 'unix', '/tmp/cacti-rsync-temp-12'],
 	'scp'                 => [['export_type' => 'scp'], 'unix', '/tmp/cacti-scp-temp-12'],
-	'scp on windows'      => [['export_type' => 'scp'], 'win32', '/temp/cacti-scp-temp-12'],
+	'scp on windows'      => [['export_type' => 'scp'], 'win32', 'SYSTEMP/cacti-scp-temp-12'],
 	'local scratch'       => [['export_type' => 'rsync', 'export_temp_directory' => "/scratch/ \n"], 'unix', '/scratch/cacti-rsync-temp-12'],
 ]);
 
@@ -338,4 +378,80 @@ it('removes a link from the staging directory without emptying its target', func
 
 	expect(file_exists($this->work . '/stage'))->toBeFalse()
 		->and(scandir($this->cacti . '/rra'))->toBe(['.', '..', 'keep.rrd']);
+});
+
+it('creates a new staging directory with mode 0700', function () {
+	$path = $this->work . '/scratch/cacti-rsync-temp-12';
+
+	expect(gexport_prepare_staging_directory($path))->toBe('')
+		->and(fileperms($path) & 0777)->toBe(0700);
+});
+
+it('limits an existing staging directory of the export user to mode 0700', function () {
+	$path = $this->work . '/cacti-rsync-temp-12';
+
+	mkdir($path);
+	chmod($path, 0770);
+
+	expect(gexport_prepare_staging_directory($path))->toBe('');
+
+	clearstatcache();
+
+	expect(fileperms($path) & 0777)->toBe(0700);
+});
+
+it('refuses a staging directory that is a link or not a directory', function (string $kind) {
+	$path = $this->work . '/cacti-scp-temp-12';
+
+	if ($kind == 'link') {
+		symlink($this->work . '/exports', $path);
+	} else {
+		file_put_contents($path, '');
+	}
+
+	expect(gexport_prepare_staging_directory($path))
+		->toBe("Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.")
+		->and(scandir($this->work . '/exports'))->toBe(['.', '..']);
+})->with(['link', 'file']);
+
+it('refuses a staging directory that can not be created', function () {
+	file_put_contents($this->work . '/scratch', '');
+
+	expect(gexport_prepare_staging_directory($this->work . '/scratch/cacti-scp-temp-12'))
+		->toBe("Unable to create the staging directory '" . $this->work . "/scratch/cacti-scp-temp-12'.  Export can not continue.");
+});
+
+it('refuses to run a remote export whose staging directory is a link', function () {
+	symlink($this->work . '/exports', $this->work . '/cacti-rsync-temp-12');
+
+	$export = gexport_test_path_export('/srv/graphs', [
+		'export_type'           => 'rsync',
+		'export_args'           => '-zav',
+		'export_host'           => 'backup.example.com',
+		'export_user'           => 'cacti',
+		'export_temp_directory' => $this->work,
+	]);
+
+	expect(run_export($export))->toBe(0)
+		->and(gexport_test_recorded_error())->toContain('is not a directory owned by the user running the export')
+		->and(scandir($this->work . '/exports'))->toBe(['.', '..']);
+});
+
+it('records an NcFTP export as failed when the login file can not be written', function () {
+	$export = gexport_test_path_export('/upload', [
+		'export_type'           => 'ftp_nc',
+		'export_host'           => 'ftp.example.com',
+		'export_user'           => 'cacti',
+		'export_password'       => "secret\nhost elsewhere.example.com",
+		'export_port'           => '21',
+		'export_passive'        => 'on',
+		'export_temp_directory' => $this->work,
+	]);
+
+	run_export($export);
+
+	$status = array_values(array_filter($GLOBALS['__test_db_calls'], fn ($call) => preg_match('/status\s*=\s*[02]/', $call['sql']) === 1));
+
+	expect(gexport_test_recorded_error())->toContain('Unable to write the ncftpput login file')
+		->and(end($status)['sql'])->toContain('status = 2');
 });
