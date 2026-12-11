@@ -242,6 +242,8 @@ function run_export(&$export) {
 	$stExportDir = $checked['path'];
 
 	if ($problem === '' && $export['export_type'] != 'local') {
+		gexport_remove_stale_staging(gexport_canonical_path(dirname($directory)), basename($directory));
+
 		$staging     = gexport_create_staging_directory(gexport_canonical_path(dirname($directory)), basename($directory));
 		$problem     = $staging['problem'];
 		$stExportDir = $staging['path'];
@@ -1207,6 +1209,38 @@ function gexport_effective_uid(bool $posix = true): int {
 	unlink($probe);
 
 	return $owner === false ? -1 : $owner;
+}
+
+/**
+ * Removes staging directories an earlier run of the export left behind:
+ * the fixed-name directory used before each run had its own, and any
+ * random-named one older than a day, which a run that was killed could
+ * not remove. Only real directories owned by the user running the export
+ * are removed. Called from run_export() before a new staging directory is
+ * created.
+ *
+ * @param string $parent The canonical directory the staging directories
+ *                       are created in.
+ * @param string $name   The staging directory name, before the random
+ *                       suffix.
+ *
+ * @return void
+ */
+function gexport_remove_stale_staging(string $parent, string $name): void {
+	$owner = gexport_effective_uid();
+
+	clearstatcache();
+
+	$base  = $parent . DIRECTORY_SEPARATOR . $name;
+	$paths = array_merge(glob($base, GLOB_NOSORT) ?: [], glob($base . '-[0-9a-f]*', GLOB_NOSORT) ?: []);
+
+	foreach ($paths as $path) {
+		$stale = basename($path) === $name || filemtime($path) < time() - 86400;
+
+		if ($stale && !is_link($path) && is_dir($path) && fileowner($path) === $owner) {
+			delTree($path);
+		}
+	}
 }
 
 /**

@@ -497,3 +497,51 @@ it('refuses the home directory of the user running the export', function () {
 	expect(check_system_paths($home))->toContain('Can not continue.')
 		->and(check_system_paths($home . '/cacti-graphs-' . uniqid()))->not->toContain('home directory of the user');
 });
+
+it('removes staging directories that earlier runs left behind', function () {
+	mkdir($this->work . '/cacti-rsync-temp-12/graphs', 0777, true);
+	mkdir($this->work . '/cacti-rsync-temp-12-0123456789abcdef');
+	mkdir($this->work . '/cacti-rsync-temp-12-fedcba9876543210');
+	mkdir($this->work . '/cacti-rsync-temp-120');
+	touch($this->work . '/cacti-rsync-temp-12-0123456789abcdef', time() - 2 * 86400);
+	symlink($this->work . '/exports', $this->work . '/cacti-scp-temp-12');
+	file_put_contents($this->work . '/exports/keep.html', 'keep');
+
+	gexport_remove_stale_staging($this->work, 'cacti-rsync-temp-12');
+	gexport_remove_stale_staging($this->work, 'cacti-scp-temp-12');
+
+	expect(file_exists($this->work . '/cacti-rsync-temp-12'))->toBeFalse()
+		->and(file_exists($this->work . '/cacti-rsync-temp-12-0123456789abcdef'))->toBeFalse()
+		->and(is_dir($this->work . '/cacti-rsync-temp-12-fedcba9876543210'))->toBeTrue()
+		->and(is_dir($this->work . '/cacti-rsync-temp-120'))->toBeTrue()
+		->and(file_get_contents($this->work . '/exports/keep.html'))->toBe('keep');
+});
+
+it('removes the staging directory of an rsync export when the run ends', function () {
+	$path = getenv('PATH');
+
+	mkdir($this->work . '/bin');
+	file_put_contents($this->work . '/bin/rsync', "#!/bin/sh\nexit 0\n");
+	chmod($this->work . '/bin/rsync', 0700);
+	putenv('PATH=' . $this->work . '/bin:' . $path);
+
+	try {
+		$export = gexport_test_path_export('/srv/graphs', [
+			'export_type'             => 'rsync',
+			'export_args'             => '-zav',
+			'export_host'             => '127.0.0.1',
+			'export_user'             => 'cacti',
+			'export_port'             => '',
+			'export_private_key_path' => '',
+			'export_sanitize_remote'  => '',
+			'export_temp_directory'   => $this->work . '/scratch',
+		]);
+
+		run_export($export);
+	} finally {
+		putenv('PATH=' . $path);
+	}
+
+	expect(gexport_test_recorded_error())->toBe('')
+		->and(scandir($this->work . '/scratch'))->toBe(['.', '..']);
+});
