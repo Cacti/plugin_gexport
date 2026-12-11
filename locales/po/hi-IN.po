@@ -577,8 +577,8 @@ msgid "FTP"
 msgstr "एफ़टीपी"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -777,7 +777,7 @@ msgstr "निर्देशिका साफ़ करें"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "यदि आप चाहते हैं कि यह ग्राफ़ निर्यात भरने से पहले अंतिम निर्देशिका को साफ़ कर दे, तो इस चेकबॉक्स को चिह्नित करें।"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "निर्यात निर्देशिका"
 
@@ -785,7 +785,7 @@ msgstr "निर्यात निर्देशिका"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "यह निर्देशिका है, या तो स्थानीय प्रणाली पर या दूरस्थ प्रणाली पर, जिसमें निर्यात किया गया डेटा होगा।"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "स्थानीय स्क्रैच निर्देशिका"
 
@@ -805,7 +805,7 @@ msgstr "रिमोट डायरेक्टरी को सैनिटा
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "यदि आप एफ़टीपी दूरस्थ निर्देशिका में किसी भी मौजूदा फ़ाइलों को हटाना चाहते हैं तो इसे जांचें। यह विकल्प केवल तभी उपयोग किया जाता है जब PHP बिल्ट-इन ftp फ़ंक्शन का उपयोग करता है।"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "रिमोट होस्ट"
 
@@ -829,7 +829,7 @@ msgstr "निष्क्रिय मोड का उपयोग करे�
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "यदि आप एफ़टीपी सर्वर को निष्क्रिय मोड में कनेक्ट करना चाहते हैं तो यह जांचें।"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "उपयोगकर्ता"
 
@@ -864,3 +864,19 @@ msgstr "संपादित करें"
 #: setup.php
 msgid "Actions"
 msgstr "कार्रवाइयाँ"
+
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
