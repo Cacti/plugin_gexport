@@ -258,6 +258,32 @@ it('checks system paths against their resolved forms, and leaves linked home dir
 	'protected directory'   => ['ROOT/var/log', '/var/log'],
 ]);
 
+it('refuses parents of system directories and shared top-level directories', function (string $path, string $expected) {
+	$root = $this->work . '/root';
+
+	mkdir($root . '/usr/home', 0777, true);
+	mkdir($root . '/var/log', 0777, true);
+	mkdir($root . '/opt', 0777, true);
+	symlink($root . '/usr/home', $root . '/home');
+
+	expect(check_system_paths(str_replace('ROOT', $root, $path), $root))->toBe(str_replace('ROOT', $root, $expected));
+})->with([
+	'parent of /var/log' => ['ROOT/var', "Export path 'ROOT/var' is a parent folder of the system path '/var/lib'.  Can not continue."],
+	'/opt itself'        => ['ROOT/opt', "Export path 'ROOT/opt' is the shared directory '/opt'.  Can not continue."],
+	'resolved /home'     => ['ROOT/usr/home', "Export path 'ROOT/usr/home' is the shared directory '/home'.  Can not continue."],
+	'below /opt'         => ['ROOT/opt/graphs', ''],
+]);
+
+it('exempts home directories only where /home resolves into /usr', function () {
+	$root = $this->work . '/root';
+
+	mkdir($root . '/etc/homes/cacti', 0777, true);
+	symlink($root . '/etc/homes', $root . '/home');
+
+	expect(check_system_paths($root . '/etc/homes/cacti', $root))
+		->toBe("Export path '" . $root . "/etc/homes/cacti' is within a system path '/etc'.  Can not continue.");
+});
+
 it('exports to a normal path that does not exist yet', function () {
 	$export = gexport_test_path_export($this->work . '/exports/./site/', ['export_clear' => '']);
 
@@ -314,6 +340,7 @@ it('checks the Cacti paths', function (string $path, string $expected) {
 	'other directory'  => ['/opt/cacti/exports', ''],
 	'system directory' => ['/opt/cacti/log/site', "Export path '/opt/cacti/log/site' is potentially within a Cacti system path 'log'.  Can not continue."],
 	'cli directory'    => ['/opt/cacti/cli', "Export path '/opt/cacti/cli' is potentially within a Cacti system path 'cli'.  Can not continue."],
+	'api directory'    => ['/opt/cacti/api', "Export path '/opt/cacti/api' is potentially within a Cacti system path 'api'.  Can not continue."],
 	'mibs directory'   => ['/opt/cacti/mibs/x', "Export path '/opt/cacti/mibs/x' is potentially within a Cacti system path 'mibs'.  Can not continue."],
 	'web root'         => ['/opt/cacti', "Export path '/opt/cacti' is the Cacti web root.  Can not continue."],
 	'parent'           => ['/opt', "Export path '/opt' is a parent folder from the Cacti web root.  Can not continue."],
@@ -325,7 +352,11 @@ it('checks the system paths', function (string $path, string $expected) {
 	'outside'      => ['/srv/graphs', ''],
 	'unix'         => ['/var/log/graphs', "Export path '/var/log/graphs' is within a system path '/var/log'.  Can not continue."],
 	'windows name' => ['C:\\Windows\\graphs', "Export path 'C:\\Windows\\graphs' is within a system path 'windows'.  Can not continue."],
+	'program x86'  => ['C:\\Program Files (x86)\\Cacti', "Export path 'C:\\Program Files (x86)\\Cacti' is within a system path 'program files (x86)'.  Can not continue."],
+	'programdata'  => ['D:/ProgramData/graphs', "Export path 'D:/ProgramData/graphs' is within a system path 'programdata'.  Can not continue."],
+	'network share'=> ['\\\\host\\c$\\Windows\\x', "Export path '\\\\host\\c$\\Windows\\x' is within a system path 'windows'.  Can not continue."],
 	'windows-like' => ['/srv/windows-shares', ''],
+	'not at root'  => ['D:/exports/windows', ''],
 ]);
 
 it('stages each export type in its own directory', function (array $overrides, string $os, string $expected) {
@@ -413,6 +444,15 @@ it('refuses a staging directory that is a link or not a directory', function (st
 		->toBe("Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.")
 		->and(scandir($this->work . '/exports'))->toBe(['.', '..']);
 })->with(['link', 'file']);
+
+it('refuses an existing staging directory owned by another user', function () {
+	$path = $this->work . '/cacti-scp-temp-12';
+
+	mkdir($path);
+
+	expect(gexport_prepare_staging_directory($path, fileowner($path) + 1))
+		->toBe("Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.");
+});
 
 it('refuses a staging directory that can not be created', function () {
 	file_put_contents($this->work . '/scratch', '');

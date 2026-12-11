@@ -324,7 +324,7 @@ function run_export(&$export) {
 
 	config_export_stats($export, $exported);
 
-	// a transfer that could not start is recorded after the run statistics, which mark the run as finished
+	// a failed transfer is recorded after the run statistics, which mark the run as finished
 	if ($problem !== '') {
 		gexport_record_failure($export, $problem);
 	}
@@ -343,7 +343,7 @@ function run_export(&$export) {
  * @return void
  */
 function gexport_record_failure(array $export, string $problem): void {
-	export_recordlog('ERROR: Graph Export ' . $export['id'] . ' not run. ' . $problem, POLLER_VERBOSITY_NONE);
+	export_recordlog('ERROR: Graph Export ' . $export['id'] . ' failed. ' . $problem, POLLER_VERBOSITY_NONE);
 
 	db_execute_prepared('UPDATE graph_exports
 		SET last_error = ?, last_errored = NOW(), status = 2
@@ -1041,8 +1041,13 @@ function gexport_path_is_within(string $path, string $directory): bool {
  */
 function check_cacti_paths(string $root_path, string $export_path): string {
 	$cacti_system_paths = [
+		'api',
+		'bin',
+		'build',
 		'cache',
 		'cli',
+		'contrib',
+		'docker',
 		'docs',
 		'formats',
 		'images',
@@ -1052,11 +1057,14 @@ function check_cacti_paths(string $root_path, string $export_path): string {
 		'locales',
 		'log',
 		'mibs',
+		'misc',
+		'patches',
 		'plugins',
 		'resource',
 		'rra',
 		'scripts',
-		'service'];
+		'service',
+		'tests'];
 
 	foreach ($cacti_system_paths as $cacti_system_path) {
 		foreach (gexport_path_forms($root_path . '/' . $cacti_system_path) as $protected) {
@@ -1083,10 +1091,11 @@ function check_cacti_paths(string $root_path, string $export_path): string {
 
 /**
  * Prevents exporting to well-known operating system directories (e.g.
- * /boot, /etc, Windows/Program Files). Directories are compared as whole
- * path segments, in both their configured and resolved forms. Home
- * directories stay usable where /home is a link into a protected
- * directory, such as /usr/home on FreeBSD. Called from
+ * /boot, /etc, Windows/Program Files), their parent folders, and shared
+ * top-level directories such as /home and /tmp themselves. Directories
+ * are compared as whole path segments, in both their configured and
+ * resolved forms. Home directories stay usable where /home resolves into
+ * /usr, such as /usr/home on FreeBSD. Called from
  * gexport_check_export_path() with the canonical export path.
  *
  * @param string $export_path The canonical export path to validate.
@@ -1097,12 +1106,25 @@ function check_cacti_paths(string $root_path, string $export_path): string {
  * @return string Why the export path can not be used, or '' when it can.
  */
 function check_system_paths(string $export_path, string $file_root = ''): string {
-	if (preg_match('#^[a-z]:/(windows|winnt|program files)(/|$)#i', str_replace('\\', '/', $export_path), $matches)) {
+	// a drive or network share root, then a Windows system directory
+	if (preg_match('#^(?:[a-z]:|//[^/]+/[^/]+)/(windows|winnt|program files(?: \(x86\))?|programdata)(/|$)#i', str_replace('\\', '/', $export_path), $matches)) {
 		return "Export path '" . $export_path . "' is within a system path '" . strtolower($matches[1]) . "'.  Can not continue.";
 	}
 
+	// shared top-level directories, which Clear Directory would empty
+	$shared_paths = ['/home', '/media', '/mnt', '/opt', '/srv', '/tmp'];
+
+	foreach ($shared_paths as $shared_path) {
+		foreach (gexport_path_forms($file_root . $shared_path) as $shared) {
+			if (strcasecmp(rtrim($export_path, '/'), $shared) == 0) {
+				return "Export path '" . $export_path . "' is the shared directory '" . $shared_path . "'.  Can not continue.";
+			}
+		}
+	}
+
+	// home directories stay usable where /home resolves into /usr, as /usr/home does on FreeBSD
 	foreach (gexport_path_forms($file_root . '/home') as $home) {
-		if (str_starts_with(strtolower($export_path), strtolower($home) . '/')) {
+		if (gexport_path_is_within($home, $file_root . '/usr') && str_starts_with(strtolower($export_path), strtolower($home) . '/')) {
 			return '';
 		}
 	}
@@ -1127,6 +1149,10 @@ function check_system_paths(string $export_path, string $file_root = ''): string
 			if (gexport_path_is_within($export_path, $protected)) {
 				return "Export path '" . $export_path . "' is within a system path '" . $system_path . "'.  Can not continue.";
 			}
+
+			if (gexport_path_is_within($protected, $export_path)) {
+				return "Export path '" . $export_path . "' is a parent folder of the system path '" . $system_path . "'.  Can not continue.";
+			}
 		}
 	}
 
@@ -1142,12 +1168,16 @@ function check_system_paths(string $export_path, string $file_root = ''): string
  * another local user could otherwise create it in a shared temporary
  * directory first. Called from run_export() with the staging path.
  *
- * @param string $path The staging directory, with its parent canonical
- *                     and its own name not resolved.
+ * @param string $path  The staging directory, with its parent canonical
+ *                      and its own name not resolved.
+ * @param int    $owner The user id that must own an existing directory;
+ *                      -1 for the user running the export. Ownership is
+ *                      not checked where PHP has no POSIX functions, as
+ *                      on Windows.
  *
  * @return string Why the directory can not be used, or '' when it can.
  */
-function gexport_prepare_staging_directory(string $path): string {
+function gexport_prepare_staging_directory(string $path, int $owner = -1): string {
 	clearstatcache();
 
 	if (!file_exists($path) && !is_link($path)) {
@@ -1165,7 +1195,11 @@ function gexport_prepare_staging_directory(string $path): string {
 		return '';
 	}
 
-	if (is_link($path) || !is_dir($path) || fileowner($path) !== posix_geteuid() || !chmod($path, 0700)) {
+	if ($owner < 0 && function_exists('posix_geteuid')) {
+		$owner = posix_geteuid();
+	}
+
+	if (is_link($path) || !is_dir($path) || ($owner >= 0 && fileowner($path) !== $owner) || !chmod($path, 0700)) {
 		return "Staging directory '" . $path . "' is not a directory owned by the user running the export.  Export can not continue.";
 	}
 
@@ -1993,9 +2027,9 @@ function export_ftp_php_uploaddir($dir, $oFtpConnection) {
  *
  * @param string $stExportDir The local directory to transfer.
  *
- * @return string Why the transfer could not start, or '' when ncftpput
- *                ran; run_export() records the reason as the export's
- *                last error.
+ * @return string Why the transfer failed, or '' when ncftpput succeeded;
+ *                run_export() records the reason as the export's last
+ *                error.
  *
  * @global array $aFtpExport The FTP connection settings prepared by
  *                           export_pre_ftp_upload().
@@ -2040,9 +2074,11 @@ function export_ftp_ncftpput_execute($stExportDir) {
 		'Library initialization failed.',
 		'Session initialization failed.'];
 
-	export_log('Ncftpput returned: ' . $aNcftpputStatusCodes[$iExecuteReturns]);
+	$status = $aNcftpputStatusCodes[$iExecuteReturns] ?? 'Unknown error ' . $iExecuteReturns . '.';
 
-	return '';
+	export_log('Ncftpput returned: ' . $status);
+
+	return $iExecuteReturns == 0 ? '' : 'Ncftpput returned: ' . $status;
 }
 
 /**

@@ -18,7 +18,7 @@
 * security: Replace the confirmation pages' inline `onClick='cactiReturnTo()'` Cancel buttons with the CSP-safe `cactiReturnTo` class, and move the filter selects' inline onChange handlers into the ready block, so the pages no longer trip Cacti's Content-Security-Policy script-src-attr directive; see the README for the one-time `applySkin()` snippet needed when running Cacti below 1.2.31
 * security: Canonicalize the export directory before the system and Cacti path checks, and check it before anything is written; Clear Directory now empties only the checked directory, and the staging clean-up removes links without following them
 * security: Pass the NcFTP password in a private login file instead of on the ncftpput command line
-* security: Compare the export directory with the protected system and Cacti directories as whole path segments and in their resolved forms, add the Cacti `cache`, `cli`, `docs`, `formats`, `locales`, `mibs` and `service` directories, and keep home directories usable where `/home` resolves into `/usr`
+* security: Compare the export directory with the protected system and Cacti directories as whole path segments and in their resolved forms, refuse parent folders of system directories and shared top-level directories such as `/home` and `/tmp`, protect more Cacti directories and the `Program Files (x86)` and `ProgramData` Windows directories, and keep home directories usable where `/home` resolves into `/usr`
 * security: Create a remote export's staging directory with mode 0700, and refuse one that is a link or belongs to another user
 * issue#58: Write the combined `stats_export` value that Cacti's `ss_export()` script server function reads, so the Export statistics graph no longer shows zero
 * issue#59: Skip theme and font files that distribution packages, such as Debian and Ubuntu, leave out, instead of logging PHP warnings on every export
@@ -33,7 +33,7 @@
 * issue: Fix the fatal ``PRIMARY KEY (`Array`)`` error that stopped the plugin tables being created on a fresh install on Cacti 1.2.29-1.2.31
 * issue: Fix the fatal error when a non-empty remote FTP directory was sanitized before upload; the recursive call named the non-existent `ftp_rmdirr()`
 * issue: Stage FTP and FTPS exports in the system temporary directory when the `TEMP` environment variable is not set, instead of at the file system root
-* issue: Record an NcFTP export as failed when its login file can not be written
+* issue: Record an NcFTP export as failed when its login file can not be written or ncftpput reports an error
 * issue: Fix `gexport_calc_next_start()` returning an undefined value for an unrecognized or disabled export timing setting
 * issue: Fix `write_branch_conf()` writing to an undefined json file path for an unrecognized branch type
 * issue: Handle a missing or invalid bulk action and a missing database row in the bulk actions, Export Now and the edit page

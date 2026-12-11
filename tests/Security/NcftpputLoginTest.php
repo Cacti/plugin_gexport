@@ -50,6 +50,8 @@ file_put_contents(getenv('GEXPORT_NCFTP_LOG'), json_encode([
 	'owner'    => $file === '' ? -1 : fileowner($file),
 	'contents' => $file === '' ? '' : file_get_contents($file),
 ]));
+
+exit((int) getenv('GEXPORT_NCFTP_EXIT'));
 FAKE;
 
 	file_put_contents($this->work . '/bin/ncftpput', '#!' . PHP_BINARY . "\n" . $fake);
@@ -72,6 +74,7 @@ afterEach(function () {
 	chdir($this->cwd);
 	putenv('PATH=' . $this->path);
 	putenv('GEXPORT_NCFTP_LOG');
+	putenv('GEXPORT_NCFTP_EXIT');
 
 	delTree($this->work);
 });
@@ -118,3 +121,12 @@ it('does not run ncftpput when a login value holds a line break', function () {
 		->and(file_exists($this->log))->toBeFalse()
 		->and(glob(rtrim(sys_get_temp_dir(), '/') . '/gexport-ncftp-*/login.cfg') ?: [])->toBeEmpty();
 });
+
+it('reports an ncftpput failure so the run is recorded as failed', function (string $code, string $expected) {
+	putenv('GEXPORT_NCFTP_EXIT=' . $code);
+
+	expect(export_ftp_ncftpput_execute($this->work . '/stage'))->toBe($expected);
+})->with([
+	'transfer failed' => ['3', 'Ncftpput returned: Transfer failed.'],
+	'unknown code'    => ['42', 'Ncftpput returned: Unknown error 42.'],
+]);
