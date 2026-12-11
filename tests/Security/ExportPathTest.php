@@ -503,6 +503,8 @@ it('removes staging directories that earlier runs left behind', function () {
 	mkdir($this->work . '/cacti-rsync-temp-12-0123456789abcdef');
 	mkdir($this->work . '/cacti-rsync-temp-12-fedcba9876543210');
 	mkdir($this->work . '/cacti-rsync-temp-120');
+	mkdir($this->work . '/cacti-rsync-temp-12-backup');
+	touch($this->work . '/cacti-rsync-temp-12-backup', time() - 2 * 86400);
 	touch($this->work . '/cacti-rsync-temp-12-0123456789abcdef', time() - 2 * 86400);
 	symlink($this->work . '/exports', $this->work . '/cacti-scp-temp-12');
 	file_put_contents($this->work . '/exports/keep.html', 'keep');
@@ -514,6 +516,7 @@ it('removes staging directories that earlier runs left behind', function () {
 		->and(file_exists($this->work . '/cacti-rsync-temp-12-0123456789abcdef'))->toBeFalse()
 		->and(is_dir($this->work . '/cacti-rsync-temp-12-fedcba9876543210'))->toBeTrue()
 		->and(is_dir($this->work . '/cacti-rsync-temp-120'))->toBeTrue()
+		->and(is_dir($this->work . '/cacti-rsync-temp-12-backup'))->toBeTrue()
 		->and(file_get_contents($this->work . '/exports/keep.html'))->toBe('keep');
 });
 

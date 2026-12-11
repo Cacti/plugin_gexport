@@ -1231,13 +1231,21 @@ function gexport_remove_stale_staging(string $parent, string $name): void {
 
 	clearstatcache();
 
-	$base  = $parent . DIRECTORY_SEPARATOR . $name;
-	$paths = array_merge(glob($base, GLOB_NOSORT) ?: [], glob($base . '-[0-9a-f]*', GLOB_NOSORT) ?: []);
+	$pattern = '/^' . preg_quote($name, '/') . '(-[0-9a-f]{16})?$/';
 
-	foreach ($paths as $path) {
-		$stale = basename($path) === $name || filemtime($path) < time() - 86400;
+	// the Local Scratch Directory may not exist yet
+	$entries = is_dir($parent) ? scandir($parent) : [];
 
-		if ($stale && !is_link($path) && is_dir($path) && fileowner($path) === $owner) {
+	foreach ($entries ?: [] as $entry) {
+		$path = $parent . DIRECTORY_SEPARATOR . $entry;
+
+		if (preg_match($pattern, $entry) !== 1 || is_link($path) || !is_dir($path)) {
+			continue;
+		}
+
+		$stale = $entry === $name || (int) @filemtime($path) < time() - 86400;
+
+		if ($stale && @fileowner($path) === $owner) {
 			delTree($path);
 		}
 	}
