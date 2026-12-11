@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:13-0400\nPO-Revision-Date: 2026-11-26 05:52+0000\nLast-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\nLanguage-Team: Hebrew (Israel) <https://translate.cacti.net/projects/cacti/gexport/he_IL/>\nLanguage: he-IL\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=4; plural=(n == 1) ? 0 : ((n == 2) ? 1 : ((n > 10 && n % 10 == 0) ? 2 : 3));\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-10-07 16:13-0400\n"
+"PO-Revision-Date: 2026-11-26 05:52+0000\n"
+"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"Language-Team: Hebrew (Israel) <https://translate.cacti.net/projects/cacti/gexport/he_IL/>\n"
+"Language: he-IL\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=4; plural=(n == 1) ? 0 : ((n == 2) ? 1 : ((n > 10 && n % 10 == 0) ? 2 : 3));\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: gexport.php
 msgid "Delete"
@@ -573,8 +585,8 @@ msgid "FTP"
 msgstr "FTP"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -773,7 +785,7 @@ msgstr "נקה תיקייה"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "סמן תיבה זו אם ברצונך שייצוא גרפים זה ינקה את תיקיית היעד לפני האכלוס."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "ייצוא מדריך"
 
@@ -781,7 +793,7 @@ msgstr "ייצוא מדריך"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "זוהי הספרייה, גם במערכת המקומית או במערכת המרוחקת, שתכיל את הנתונים המיוצאים."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "מקומי Scratch Directory"
 
@@ -801,7 +813,7 @@ msgstr "לנטרל את המדריך מרחוק"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "סמן את זה אם ברצונך למחוק קבצים קיימים בספריית ה- FTP מרחוק. אפשרות זו נמצאת בשימוש רק בעת שימוש בפונקציות PHP המובנות ב- PHP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "Remote Host"
 
@@ -825,7 +837,7 @@ msgstr "השתמש במצב פסיבי"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "בדוק אם ברצונך להתחבר במצב פסיבי לשרת ה- FTP."
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "משתמש"
 
@@ -860,3 +872,19 @@ msgstr "(עריכה)"
 #: setup.php
 msgid "Actions"
 msgstr "פעולות"
+
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
