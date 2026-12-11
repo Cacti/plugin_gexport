@@ -576,8 +576,8 @@ msgid "FTP"
 msgstr "FTP"
 
 #: setup.php
-msgid "SFTP"
-msgstr "SFTP"
+msgid "FTPS (FTP over TLS)"
+msgstr ""
 
 #: setup.php
 msgid "FTP NC"
@@ -776,7 +776,7 @@ msgstr "ማውጫውን አጽዳ"
 msgid "Check this Checkbox if you wish this Graph Export to clear the final directory before populating."
 msgstr "ይህ የግራፍ ወደ ውጭ መላኪያ ከመሙላቱ በፊት የመጨረሻውን ማውጫ እንዲያጸዳ ከፈለጉ ይህን አመልካች ሳጥን ይምረጡ።"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Export Directory"
 msgstr "የመላኪያ ማውጫ"
 
@@ -784,7 +784,7 @@ msgstr "የመላኪያ ማውጫ"
 msgid "This is the directory, either on the local system or on the remote system, that will contain the exported data."
 msgstr "ይህ ወደ ውጭ የተላከውን ውሂብ የሚይዘው በአካባቢያዊው ስርዓት ወይም በርቀት ስርዓት ላይ ያለው ማውጫ ነው።"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Local Scratch Directory"
 msgstr "አካባቢያዊ ጊዜያዊ ማውጫ"
 
@@ -804,7 +804,7 @@ msgstr "የርቀት ማውጫን አጽዳ"
 msgid "Check this if you want to delete any existing files in the FTP remote directory. This option is in use only when using the PHP built-in ftp functions."
 msgstr "በFTP የርቀት ማውጫ ውስጥ ያሉትን ማንኛውንም ነባር ፋይሎች ለመሰረዝ ከፈለጉ ይህን ይምረጡ። ይህ አማራጭ ጥቅም ላይ የሚውለው የPHP አብሮገነብ የftp ተግባራትን ሲጠቀሙ ብቻ ነው።"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "Remote Host"
 msgstr "የርቀት አስተናጋጅ"
 
@@ -828,7 +828,7 @@ msgstr "ተገብሮ (passive) ሁነታ ይጠቀሙ"
 msgid "Check this if you want to connect in passive mode to the FTP server."
 msgstr "ወደ FTP አገልጋይ በፓሲቭ ሁነታ ለመገናኘት ከፈለጉ ይህን ይምረጡ።"
 
-#: setup.php
+#: includes/gexport_security.php setup.php
 msgid "User"
 msgstr "ተጠቃሚ"
 
@@ -864,3 +864,18 @@ msgstr "(አርትዕ)"
 msgid "Actions"
 msgstr "ድርጊቶች"
 
+#: includes/gexport_security.php
+msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
+msgstr ""
+
+#: includes/gexport_security.php
+#, php-format
+msgid "%s can not start with '-' or contain control characters."
+msgstr ""
+
+#~ msgid "SFTP"
+#~ msgstr "SFTP"
