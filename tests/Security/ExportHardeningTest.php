@@ -31,7 +31,7 @@ beforeEach(function () {
 	$GLOBALS['__test_rrd_graphs']         = [];
 	unset($GLOBALS['__test_graph_title']);
 
-	$this->exportPath = sys_get_temp_dir() . '/gexport-hardening-' . uniqid();
+	$this->exportPath = realpath(sys_get_temp_dir()) . '/gexport-hardening-' . uniqid();
 	mkdir($this->exportPath . '/graphs', 0777, true);
 });
 
@@ -147,10 +147,10 @@ it('passes the remote directory and the local files to ncftpput as separate argu
 		'remotedir' => '/upload',
 	];
 
-	expect(gexport_ncftpput_command($ftp))->toBe($expected);
+	expect(gexport_ncftpput_command($ftp, '/tmp/login.cfg'))->toBe($expected);
 })->with([
-	'active'  => [false, "ncftpput -R -V -r 1 -u 'cacti' -p 'pa ss' -P '21' 'ftp.example.com' '/upload' ."],
-	'passive' => [true, "ncftpput -R -V -r 1 -u 'cacti' -p 'pa ss' -F -P '21' 'ftp.example.com' '/upload' ."],
+	'active'  => [false, "ncftpput -f '/tmp/login.cfg' -R -V -r 1 -P '21' '/upload' ."],
+	'passive' => [true, "ncftpput -f '/tmp/login.cfg' -R -V -r 1 -F -P '21' '/upload' ."],
 ]);
 
 it('keeps the private key and the source as separate scp arguments when the port is blank', function () {

@@ -100,7 +100,7 @@ it('uses hosts from all selected trees when finding exportable graphs', function
 		'export_threads'        => 0,
 		'graph_max'             => 0,
 	];
-	$export_path = sys_get_temp_dir() . '/gexport-tree-hosts-' . uniqid();
+	$export_path = realpath(sys_get_temp_dir()) . '/gexport-tree-hosts-' . uniqid();
 
 	try {
 		expect(export_graphs($export, $export_path))->toBe(0)
