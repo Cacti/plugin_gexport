@@ -21,7 +21,7 @@
 
 [info]
 name = gexport
-version = 3.0
+version = 3.0.1
 longname = Graph Export Package for Cacti
 author = The Cacti Group
 email = 
