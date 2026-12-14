@@ -1,5 +1,9 @@
 # ChangeLog
 
+--- develop ---
+
+* issue#123: Show one picker per Tree and Site field in the export editor
+
 --- 3.0.1 ---
 
 * security#116: Canonicalize the export directory before the system and Cacti path checks, and check it before anything is written; Clear Directory now empties only the checked directory, and the staging clean-up removes links without following them
