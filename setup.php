@@ -431,6 +431,7 @@ function gexport_config_arrays() {
 			'friendly_name' => __('Tree', 'gexport'),
 			'description'   => __('The Tree(s) to export.', 'gexport'),
 			'method'        => 'drop_multi',
+			'class'         => 'multiselect',
 			'value'         => '|arg1:graph_tree|',
 			'array'         => $trees,
 			'default'       => '0'
@@ -450,6 +451,7 @@ function gexport_config_arrays() {
 			'friendly_name' => __('Site', 'gexport'),
 			'description'   => __('The Site for Cacti Graphs to be Exported from.', 'gexport'),
 			'method'        => 'drop_multi',
+			'class'         => 'multiselect',
 			'value'         => '|arg1:graph_site|',
 			'array'         => $sites,
 			'default'       => '0'
