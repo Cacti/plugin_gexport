@@ -4,19 +4,7 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr ""
-"Project-Id-Version: Cacti\n"
-"Report-Msgid-Bugs-To: developers@cacti.net\n"
-"POT-Creation-Date: 2026-10-07 16:13-0400\n"
-"PO-Revision-Date: 2026-11-26 01:18+0000\n"
-"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
-"Language-Team: Georgian <https://translate.cacti.net/projects/cacti/gexport/ka/>\n"
-"Language: ka-GE\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.11.4\n"
+msgstr "Project-Id-Version: Cacti\nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:13-0400\nPO-Revision-Date: 2026-12-15 13:18+0000\nLast-Translator: Ekaterine papava <papava.e@gtu.ge>\nLanguage-Team: Georgian <https://translate.cacti.net/projects/cacti/gexport/ka/>\nLanguage: ka-GE\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 5.11.4\n"
 
 #: gexport.php
 msgid "Delete"
@@ -306,7 +294,7 @@ msgstr "არა"
 
 #: gexport.php
 msgid "Yes"
-msgstr "დიახ"
+msgstr "კი"
 
 #: gexport.php
 msgid "Idle"
@@ -578,7 +566,7 @@ msgstr "FTP"
 
 #: setup.php
 msgid "FTPS (FTP over TLS)"
-msgstr ""
+msgstr "FTPS (FTP TLS-ით)"
 
 #: setup.php
 msgid "FTP NC"
@@ -699,7 +687,7 @@ msgstr "ეს პარამეტრი განსაზღვრავს,
 
 #: setup.php
 msgid "Off"
-msgstr "გამრთ"
+msgstr "გამორთულია"
 
 #: setup.php
 msgid "On"
@@ -867,16 +855,16 @@ msgstr "ქმედებები"
 
 #: includes/gexport_security.php
 msgid "Export Method is not supported.  Please choose an Export Method and save the Graph Export."
-msgstr ""
+msgstr "გატანის მეთოდი მხარდაჭერილი არაა.  აირჩიეთ გატანის მეთოდი და შეინახეთ გრაფიკის გატანა."
 
 #: includes/gexport_security.php
 msgid "Export Command Arguments are not one of the supported choices.  Please choose one and save the Graph Export."
-msgstr ""
+msgstr "გატანის ბრძანების არგუმენტებიდან ზოგიერთი მხარდაჭერილი არაა.  აირჩიეთ სწორი და შეინახეთ გრაფიკის გატანა."
 
 #: includes/gexport_security.php
 #, php-format
 msgid "%s can not start with '-' or contain control characters."
-msgstr ""
+msgstr "%s არ შეიძლება, '-'-ით იწყებოდეს ან შეიცავდეს საკონტროლო სიმბოლოებს."
 
 #~ msgid "SFTP"
 #~ msgstr "SFTP"
