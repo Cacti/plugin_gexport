@@ -551,20 +551,16 @@ it('removes the staging directory of an rsync export when the run ends', functio
 
 it('leaves the remote directory readable after an rsync or scp export', function (string $type, string $args) {
 	$path = getenv('PATH');
-
-	mkdir($this->work . '/bin');
-	mkdir($this->work . '/remote');
-	chmod($this->work . '/remote', 0755);
-
-	// Stands in for the transfer: like rsync -a and scp -rp, cp -Rp gives the
-	// target the mode of the directory that was sent.
-	file_put_contents($this->work . '/bin/' . $type, "#!/bin/sh\nfor last; do source=\$target; target=\$last; done\nls -ld \"\$(dirname \"\$source\")/..\" > '" . $this->work . "/staging-mode'\nexec cp -Rp \"\$source\" '" . $this->work . "/remote/'\n");
-	chmod($this->work . '/bin/' . $type, 0700);
-	putenv('PATH=' . $this->work . '/bin:' . $path);
-
 	$umask = umask(0022);
 
 	try {
+		mkdir($this->work . '/bin');
+		mkdir($this->work . '/remote');
+		symlink(dirname(__DIR__) . '/fixtures/remote-transfer.sh', $this->work . '/bin/' . $type);
+		putenv('GEXPORT_TRANSFER_MODE_FILE=' . $this->work . '/staging-mode');
+		putenv('GEXPORT_TRANSFER_REMOTE_ROOT=' . $this->work . '/remote');
+		putenv('PATH=' . $this->work . '/bin:' . $path);
+
 		$export = gexport_test_path_export('/srv/graphs', [
 			'export_type'             => $type,
 			'export_args'             => $args,
@@ -579,6 +575,8 @@ it('leaves the remote directory readable after an rsync or scp export', function
 		run_export($export);
 	} finally {
 		umask($umask);
+		putenv('GEXPORT_TRANSFER_MODE_FILE');
+		putenv('GEXPORT_TRANSFER_REMOTE_ROOT');
 		putenv('PATH=' . $path);
 	}
 
