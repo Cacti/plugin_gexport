@@ -16,12 +16,13 @@ This README describes the `develop` source branch.
 
 | Code | Plugin version | Minimum Cacti declared in `INFO` |
 | --- | --- | --- |
+| [Published v3.0.2](https://github.com/Cacti/plugin_gexport/releases/tag/v3.0.2) | 3.0.2 | 1.2.29 |
 | [Published v3.0.1](https://github.com/Cacti/plugin_gexport/releases/tag/v3.0.1) | 3.0.1 | 1.2.29 |
-| [Source branch](https://github.com/Cacti/plugin_gexport/blob/develop/INFO) | 3.0.1 | 1.2.29 |
+| [Source branch](https://github.com/Cacti/plugin_gexport/blob/develop/INFO) | 3.0.2 | 1.2.29 |
 | [Published v2.1](https://github.com/Cacti/plugin_gexport/releases/tag/v2.1) | 2.1 | 1.2.15 |
 
-3.0.1 is the current release; it follows 3.0 with export directory and NcFTP
-password hardening.
+3.0.2 is the current release; it follows 3.0.1 and shows one picker for each
+Tree and Site field in the export editor.
 
 Use the published release’s assets and tagged documentation when installing that
 package. Branch code can include later changes, even when its version number

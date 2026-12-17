@@ -1,6 +1,6 @@
 # ChangeLog
 
---- develop ---
+--- 3.0.2 ---
 
 * issue#123: Show one picker per Tree and Site field in the export editor
 
