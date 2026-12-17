@@ -556,7 +556,9 @@ it('leaves the remote directory readable after an rsync or scp export', function
 	try {
 		mkdir($this->work . '/bin');
 		mkdir($this->work . '/remote');
-		symlink(dirname(__DIR__) . '/fixtures/remote-transfer.sh', $this->work . '/bin/' . $type);
+		// CI removes the execute bit from the plugin's files, so the script is started through sh.
+		file_put_contents($this->work . '/bin/' . $type, "#!/bin/sh\nexec sh " . escapeshellarg(dirname(__DIR__) . '/fixtures/remote-transfer.sh') . " \"\$@\"\n");
+		chmod($this->work . '/bin/' . $type, 0700);
 		putenv('GEXPORT_TRANSFER_MODE_FILE=' . $this->work . '/staging-mode');
 		putenv('GEXPORT_TRANSFER_REMOTE_ROOT=' . $this->work . '/remote');
 		putenv('PATH=' . $this->work . '/bin:' . $path);
