@@ -551,7 +551,7 @@ it('removes the staging directory of an rsync export when the run ends', functio
 
 it('leaves the remote directory readable after an rsync or scp export', function (string $type, string $args) {
 	$path = getenv('PATH');
-	$umask = umask(0022);
+	$umask = umask(0022); // NOSONAR: fix the temporary test environment; restore it in finally.
 
 	try {
 		mkdir($this->work . '/bin');
