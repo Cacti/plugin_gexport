@@ -548,3 +548,48 @@ it('removes the staging directory of an rsync export when the run ends', functio
 	expect(gexport_test_recorded_error())->toBe('')
 		->and(scandir($this->work . '/scratch'))->toBe(['.', '..']);
 });
+
+it('leaves the remote directory readable after an rsync or scp export', function (string $type, string $args) {
+	$path = getenv('PATH');
+
+	mkdir($this->work . '/bin');
+	mkdir($this->work . '/remote');
+	chmod($this->work . '/remote', 0755);
+
+	// Stands in for the transfer: like rsync -a and scp -rp, cp -Rp gives the
+	// target the mode of the directory that was sent.
+	file_put_contents($this->work . '/bin/' . $type, "#!/bin/sh\nfor last; do source=\$target; target=\$last; done\nls -ld \"\$(dirname \"\$source\")/..\" > '" . $this->work . "/staging-mode'\nexec cp -Rp \"\$source\" '" . $this->work . "/remote/'\n");
+	chmod($this->work . '/bin/' . $type, 0700);
+	putenv('PATH=' . $this->work . '/bin:' . $path);
+
+	$umask = umask(0022);
+
+	try {
+		$export = gexport_test_path_export('/srv/graphs', [
+			'export_type'             => $type,
+			'export_args'             => $args,
+			'export_host'             => '127.0.0.1',
+			'export_user'             => 'cacti',
+			'export_port'             => '',
+			'export_private_key_path' => '',
+			'export_sanitize_remote'  => '',
+			'export_temp_directory'   => $this->work . '/scratch',
+		]);
+
+		run_export($export);
+	} finally {
+		umask($umask);
+		putenv('PATH=' . $path);
+	}
+
+	clearstatcache();
+
+	expect(gexport_test_recorded_error())->toBe('')
+		->and(is_dir($this->work . '/remote/graphs'))->toBeTrue()
+		->and(fileperms($this->work . '/remote') & 0777)->toBe(0755)
+		->and(file_get_contents($this->work . '/staging-mode'))->toStartWith('drwx------')
+		->and(scandir($this->work . '/scratch'))->toBe(['.', '..']);
+})->with([
+	'rsync' => ['rsync', '-zav'],
+	'scp'   => ['scp', '-rp'],
+]);
