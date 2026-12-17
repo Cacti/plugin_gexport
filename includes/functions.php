@@ -244,12 +244,16 @@ function run_export(&$export) {
 	if ($problem === '' && $export['export_type'] != 'local') {
 		gexport_remove_stale_staging(gexport_canonical_path(dirname($directory)), basename($directory));
 
-		$staging     = gexport_create_staging_directory(gexport_canonical_path(dirname($directory)), basename($directory));
-		$problem     = $staging['problem'];
-		$stExportDir = $staging['path'];
+		$staging = gexport_create_staging_directory(gexport_canonical_path(dirname($directory)), basename($directory));
+		$problem = $staging['problem'];
+
+		// rsync -a and scp -p copy the mode of the directory they send to the
+		// remote export directory, so the site is built in a subdirectory with
+		// the usual mode; the private staging directory around it is not sent.
+		$stExportDir = $staging['path'] . DIRECTORY_SEPARATOR . 'site';
 
 		// also removed if a transfer stops the run with export_fatal()
-		register_shutdown_function('delTree', $stExportDir);
+		register_shutdown_function('delTree', $staging['path']);
 	}
 
 	if ($problem !== '') {
@@ -329,7 +333,7 @@ function run_export(&$export) {
 	db_execute_prepared('UPDATE graph_exports SET export_pid = 0 WHERE id = ?', [$export['id']]);
 
 	if ($export['export_type'] != 'local') {
-		delTree($stExportDir);
+		delTree($staging['path']);
 	}
 
 	config_export_stats($export, $exported);

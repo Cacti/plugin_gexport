@@ -1,5 +1,9 @@
 # ChangeLog
 
+--- develop ---
+
+* issue#126: Keep the remote export directory readable for the web server after an rsync or scp export; since 3.0.1 it was given mode 0700
+
 --- 3.0.2 ---
 
 * issue#123: Show one picker per Tree and Site field in the export editor
