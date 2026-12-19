@@ -8,7 +8,7 @@
 */
 
 /*
- * Converted from the former ad hoc tests/Integration/test_bulk_action_output_security.php
+ * Converted from the former ad hoc tests/integration/test_bulk_action_output_security.php
  * script into Pest-style assertions. Verifies gexport.php still wires the
  * bulk-action helpers into its output rather than reusing raw request data.
  */
