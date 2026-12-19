@@ -8,7 +8,7 @@
 */
 
 /*
- * Converted from the former ad hoc tests/Unit/test_gexport_security_helpers.php
+ * Converted from the former ad hoc tests/unit/test_gexport_security_helpers.php
  * script into Pest-style assertions.
  */
 
