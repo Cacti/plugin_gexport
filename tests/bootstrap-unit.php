@@ -508,6 +508,18 @@ if (!function_exists('get_request_var')) {
 
 $GLOBALS['__test_request'] = array();
 
+if (!function_exists('db_get_table_column_types')) {
+	function db_get_table_column_types($table, $db_conn = false) {
+		return $GLOBALS['__test_column_types'][$table] ?? false;
+	}
+}
+
+if (!function_exists('isset_request_var')) {
+	function isset_request_var($name) {
+		return isset($GLOBALS['__test_request'][$name]);
+	}
+}
+
 if (!function_exists('get_nfilter_request_var')) {
 	function get_nfilter_request_var($name) {
 		return $GLOBALS['__test_request'][$name] ?? '';

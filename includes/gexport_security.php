@@ -216,21 +216,81 @@ function gexport_is_post_request(): bool {
 }
 
 /**
+ * Finds the values that are longer than their column, which the database would
+ * cut without an error. Called from export_form_save().
+ *
+ * @param array $save The values being saved, by column.
+ *
+ * @return array<string, int> The width of each column that is too narrow, by column.
+ */
+function gexport_too_long_fields(array $save): array {
+	$fields = [];
+
+	// the width in the database, which can be smaller than in the definition until the upgrade ran
+	foreach (db_get_table_column_types('graph_exports') ?: [] as $name => $column) {
+		if (preg_match('/^(?:var)?char\((\d+)\)/i', $column['type'], $width) && mb_strlen((string) ($save[$name] ?? '')) > (int) $width[1]) {
+			$fields[$name] = (int) $width[1];
+		}
+	}
+
+	return $fields;
+}
+
+/**
+ * Whether an export now connects somewhere else, or as someone else, than the
+ * stored one. Called from gexport_submitted_password().
+ *
+ * @param array $save   The values being saved.
+ * @param array $stored The stored graph_exports row, [] for a new export.
+ *
+ * @return bool
+ */
+function gexport_connection_changed(array $save, array $stored): bool {
+	foreach (['export_type', 'export_host', 'export_port', 'export_user'] as $column) {
+		if ((string) ($save[$column] ?? '') !== (string) ($stored[$column] ?? '')) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
  * Returns the FTP password to save. Where Cacti supports secret password
  * fields, the stored password is never written into the edit page and a
- * blank submission keeps it; older Cacti versions submit the password itself.
+ * blank submission keeps it while the connection stays the same; older Cacti
+ * versions submit the password itself.
  *
- * @param int    $export_id The graph_exports.id being saved, 0 for a new one.
- * @param string $reader    The Cacti function that reads a secret field.
+ * @param array  $save   The values being saved.
+ * @param array  $stored The stored graph_exports row, [] for a new export.
+ * @param string $reader The Cacti function that reads a secret field.
  *
  * @return string The password to store.
  */
-function gexport_submitted_password(int $export_id, string $reader = 'form_secret_value'): string {
+function gexport_submitted_password(array $save, array $stored, string $reader = 'form_secret_value'): string {
 	if (!function_exists($reader)) {
 		return (string) get_nfilter_request_var('export_password');
 	}
 
-	$stored = $export_id > 0 ? db_fetch_cell_prepared('SELECT export_password FROM graph_exports WHERE id = ?', [$export_id]) : '';
+	return (string) $reader('export_password', gexport_connection_changed($save, $stored) ? '' : (string) ($stored['export_password'] ?? ''));
+}
 
-	return (string) $reader('export_password', (string) $stored);
+/**
+ * Whether the password has to be entered again: one is stored, the export
+ * still logs in with a password, and gexport_submitted_password() did not keep
+ * the stored one. Called from export_form_save().
+ *
+ * @param array  $save   The values being saved, with the password to store.
+ * @param array  $stored The stored graph_exports row, [] for a new export.
+ * @param string $reader The Cacti function that reads a secret field.
+ *
+ * @return bool
+ */
+function gexport_password_required(array $save, array $stored, string $reader = 'form_secret_value'): bool {
+	return function_exists($reader)
+		&& in_array($save['export_type'], ['sftp', 'ftp', 'ftp_nc'], true)
+		&& (string) $save['export_user'] !== ''
+		&& $save['export_password'] === ''
+		&& (string) ($stored['export_password'] ?? '') !== ''
+		&& !isset_request_var('export_password_clear');
 }

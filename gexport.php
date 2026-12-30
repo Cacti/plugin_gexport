@@ -89,8 +89,12 @@ switch (get_request_var('action')) {
  *
  * @return void Redirects back to the edit form for this export
  *              definition; does not return a value.
+ *
+ * @global array $fields_export_edit The fields of the edit form, for their names.
  */
 function export_form_save() {
+	global $fields_export_edit;
+
 	if (isset_request_var('save_component_export')) {
 		$save['id']                      = get_filter_request_var('id');
 		$save['name']                    = form_input_validate(get_nfilter_request_var('name'), 'name', '', false, 3);
@@ -145,7 +149,21 @@ function export_form_save() {
 			raise_message(3);
 			$_SESSION['sess_error_fields']['export_user'] = 'export_user';
 		}
-		$save['export_password']         = form_input_validate(gexport_submitted_password((int) $save['id']), 'export_password', '', true, 3);
+
+		// The edit form does not show the stored password. A blank field keeps it, unless the export now connects somewhere else.
+		$stored = !empty($save['id']) ? db_fetch_row_prepared('SELECT export_type, export_host, export_port, export_user, export_password
+			FROM graph_exports
+			WHERE id = ?',
+			[$save['id']]) : [];
+		$stored = is_array($stored) ? $stored : [];
+
+		$save['export_password']         = form_input_validate(gexport_submitted_password($save, $stored), 'export_password', '', true, 3);
+
+		if (gexport_password_required($save, $stored)) {
+			form_input_validate('', 'export_password', '^$', false, 3);
+			raise_message('gexport_password_required', __('The connection settings of this export changed. Enter its password again to save it.', 'gexport'), MESSAGE_LEVEL_ERROR);
+		}
+
 		$save['export_private_key_path'] = form_input_validate(get_nfilter_request_var('export_private_key_path'), 'export_private_key_path', '', true, 3);
 
 		if (!gexport_remote_value_is_safe($save['export_directory'])) {
@@ -156,6 +174,11 @@ function export_form_save() {
 		if (!gexport_remote_value_is_safe($save['export_temp_directory'])) {
 			raise_message(3);
 			$_SESSION['sess_error_fields']['export_temp_directory'] = 'export_temp_directory';
+		}
+
+		foreach (gexport_too_long_fields($save) as $field => $width) {
+			$_SESSION['sess_error_fields'][$field] = $field;
+			raise_message('gexport_too_long_' . $field, __('%s may have at most %d characters.', $fields_export_edit[$field]['friendly_name'], $width, 'gexport'), MESSAGE_LEVEL_ERROR);
 		}
 
 		// determine the start time
@@ -645,7 +668,7 @@ function export_edit() {
 			$('#row_export_port').show();
 			$('#row_export_user').show();
 
-			if ($('#export_type').val() == 'sftp' || $('#export_type').val() == 'ftp') {
+			if ($('#export_type').val() == 'sftp' || $('#export_type').val() == 'ftp' || $('#export_type').val() == 'ftp_nc') {
 				$('#row_export_password').show();
 				$('#row_export_passive').show();
 			} else {

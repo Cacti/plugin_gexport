@@ -3,6 +3,9 @@
 --- develop ---
 
 * issue#126: Keep the remote export directory readable for the web server after an rsync or scp export; since 3.0.1 it was given mode 0700
+* security#131: When the method, host, port or user of an FTP or FTPS export changes, its password has to be entered again; the stored one is kept only for the same connection
+* security#131: Host names of up to 255 characters are stored, and a value that does not fit in its database column is refused instead of being shortened
+* issue#131: Show the Password field for the FTP method that uses ncftpput
 
 --- 3.0.2 ---
 

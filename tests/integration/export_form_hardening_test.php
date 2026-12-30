@@ -36,7 +36,9 @@ it('validates dropdown and remote fields against their allowed values on save', 
 		->toContain('gexport_remote_value_is_safe($save[\'export_temp_directory\'])')
 		->toContain('gexport_sanitize_id_list(get_nfilter_request_var(\'graph_tree\'))')
 		->toContain('gexport_sanitize_id_list(get_nfilter_request_var(\'graph_site\'))')
-		->toContain('gexport_submitted_password((int) $save[\'id\'])');
+		->toContain('gexport_submitted_password($save, $stored)')
+		->toContain('if (gexport_password_required($save, $stored)) {')
+		->toContain('foreach (gexport_too_long_fields($save) as $field => $width) {');
 });
 
 it('places only sanitized ids in the list page IN() lists', function () use ($contents) {

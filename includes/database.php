@@ -59,7 +59,7 @@ function gexport_graph_exports_table_data(): array {
 	$data['columns'][]  = ['name' => 'export_daily', 'type' => 'varchar(20)', 'NULL' => true, 'default' => ''];
 	$data['columns'][]  = ['name' => 'export_threads', 'type' => 'int(10)', 'NULL' => true, 'default' => '0'];
 	$data['columns'][]  = ['name' => 'export_sanitize_remote', 'type' => 'char(3)', 'NULL' => true, 'default' => ''];
-	$data['columns'][]  = ['name' => 'export_host', 'type' => 'varchar(64)', 'NULL' => true, 'default' => ''];
+	$data['columns'][]  = ['name' => 'export_host', 'type' => 'varchar(255)', 'NULL' => true, 'default' => ''];
 	$data['columns'][]  = ['name' => 'export_port', 'type' => 'varchar(5)', 'NULL' => true, 'default' => ''];
 	$data['columns'][]  = ['name' => 'export_passive', 'type' => 'char(3)', 'NULL' => true, 'default' => ''];
 	$data['columns'][]  = ['name' => 'export_user', 'type' => 'varchar(40)', 'NULL' => true, 'default' => ''];

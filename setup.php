@@ -563,7 +563,7 @@ function gexport_config_arrays() {
 			'placeholder'   => 'default',
 			'method'        => 'textbox',
 			'value'         => '|arg1:export_port|',
-			'max_length'    => '10',
+			'max_length'    => '5',
 			'size'          => '5'
 		],
 		'export_passive' => [
