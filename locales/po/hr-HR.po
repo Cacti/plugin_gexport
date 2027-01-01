@@ -17,6 +17,15 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
 
 #: gexport.php
+msgid "The connection settings of this export changed. Enter its password again to save it."
+msgstr ""
+
+#: gexport.php
+#, php-format
+msgid "%s may have at most %d characters."
+msgstr ""
+
+#: gexport.php
 msgid "Delete"
 msgstr "Izbriši"
 
