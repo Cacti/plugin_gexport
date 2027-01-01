@@ -19,6 +19,15 @@ msgstr ""
 "X-Generator: Weblate 5.11.4\n"
 
 #: gexport.php
+msgid "The connection settings of this export changed. Enter its password again to save it."
+msgstr ""
+
+#: gexport.php
+#, php-format
+msgid "%s may have at most %d characters."
+msgstr ""
+
+#: gexport.php
 msgid "Delete"
 msgstr "Verwijder"
 
