@@ -264,21 +264,110 @@ it('only treats POST requests as state changing', function () {
 	expect($get)->toBeFalse()->and($post)->toBeTrue();
 });
 
-it('keeps the stored FTP password when the secret field is left blank', function () {
-	gexport_test_mock_db('db_fetch_cell_prepared', 'SELECT export_password', 'stored-secret');
+/**
+ * The stored connection of an export, with changes.
+ *
+ * @param array<string, mixed> $changes The changed columns.
+ *
+ * @return array<string, mixed>
+ */
+function gexport_test_connection(array $changes = []): array {
+	return $changes + ['export_type' => 'sftp', 'export_host' => 'web.example.com', 'export_port' => '', 'export_user' => 'publisher', 'export_password' => 'stored-secret'];
+}
 
-	expect(gexport_submitted_password(9, 'gexport_test_secret_reader'))->toBe('stored-secret');
+it('keeps the stored FTP password when the secret field is left blank', function () {
+	$stored = gexport_test_connection();
+
+	expect(gexport_submitted_password($stored, $stored, 'gexport_test_secret_reader'))->toBe('stored-secret')
+		->and(gexport_submitted_password($stored, ['export_port' => null] + $stored, 'gexport_test_secret_reader'))->toBe('stored-secret');
 
 	$GLOBALS['__test_request']['export_password'] = 'new-secret';
 
-	expect(gexport_submitted_password(9, 'gexport_test_secret_reader'))->toBe('new-secret')
-		->and(gexport_submitted_password(0, 'gexport_test_secret_reader'))->toBe('new-secret');
+	expect(gexport_submitted_password($stored, $stored, 'gexport_test_secret_reader'))->toBe('new-secret')
+		->and(gexport_submitted_password($stored, [], 'gexport_test_secret_reader'))->toBe('new-secret');
+});
+
+it('asks for the FTP password again when the connection changes', function (array $changes, bool $required) {
+	$stored = gexport_test_connection();
+	$save   = gexport_test_connection($changes);
+
+	$save['export_password'] = gexport_submitted_password($save, $stored, 'gexport_test_secret_reader');
+
+	expect($save['export_password'])->toBe('')
+		->and(gexport_password_required($save, $stored, 'gexport_test_secret_reader'))->toBe($required);
+
+	$GLOBALS['__test_request']['export_password'] = 'entered';
+
+	$save['export_password'] = gexport_submitted_password($save, $stored, 'gexport_test_secret_reader');
+
+	expect($save['export_password'])->toBe('entered')
+		->and(gexport_password_required($save, $stored, 'gexport_test_secret_reader'))->toBeFalse();
+})->with([
+	'method'                      => [['export_type' => 'ftp'], true],
+	'method with ncftpput'        => [['export_type' => 'ftp_nc'], true],
+	'host'                        => [['export_host' => 'other.example.com'], true],
+	'port'                        => [['export_port' => '2121'], true],
+	'user'                        => [['export_user' => 'other'], true],
+	'anonymous login'             => [['export_user' => ''], false],
+	'method without a password'   => [['export_type' => 'rsync'], false],
+	'method without a connection' => [['export_type' => 'local'], false],
+]);
+
+it('does not ask for a password that is not stored, was removed or is still used', function () {
+	$stored = gexport_test_connection();
+
+	expect(gexport_password_required(['export_password' => ''] + $stored, ['export_password' => ''] + $stored, 'gexport_test_secret_reader'))->toBeFalse()
+		->and(gexport_password_required($stored, $stored, 'gexport_test_secret_reader'))->toBeFalse()
+		->and(gexport_password_required(['export_password' => ''] + $stored, [], 'gexport_test_secret_reader'))->toBeFalse();
+
+	$GLOBALS['__test_request']['export_password_clear'] = 'on';
+
+	expect(gexport_password_required(gexport_test_connection(['export_host' => 'other.example.com', 'export_password' => '']), $stored, 'gexport_test_secret_reader'))->toBeFalse();
+});
+
+/**
+ * The columns of graph_exports as the database reports them, with changes.
+ *
+ * @param array<string, string> $changes The types that differ from the definition.
+ *
+ * @return void
+ */
+function gexport_test_column_types(array $changes = []): void {
+	require_once(dirname(__DIR__, 2) . '/includes/database.php');
+
+	$types = $changes + array_column(gexport_graph_exports_table_data()['columns'], 'type', 'name');
+
+	$GLOBALS['__test_column_types'] = ['graph_exports' => array_map(fn (string $type): array => ['type' => $type], $types)];
+}
+
+it('checks a value against the column in the database, also before the upgrade widened it', function () {
+	gexport_test_column_types(['export_host' => 'varchar(64)']);
+
+	expect(gexport_too_long_fields(['export_host' => str_repeat('h', 64)]))->toBe([])
+		->and(gexport_too_long_fields(['export_host' => str_repeat('h', 65)]))->toBe(['export_host' => 64])
+		->and(gexport_too_long_fields(['export_host' => str_repeat('h', 255)]))->toBe(['export_host' => 64]);
+});
+
+it('names the fields whose value does not fit in its column', function () {
+	gexport_test_column_types();
+
+	$widths = ['name' => 64, 'export_directory' => 255, 'export_temp_directory' => 255, 'export_host' => 255, 'export_port' => 5, 'export_user' => 40, 'export_password' => 64, 'export_private_key_path' => 255];
+	$save   = array_map(fn (int $width): string => str_repeat("\u{e9}", $width), $widths);
+
+	expect(gexport_too_long_fields($save + ['id' => 7, 'graph_max' => '2000', 'enabled' => 'on', 'not_a_column' => str_repeat('a', 999)]))->toBe([]);
+
+	foreach ($widths as $column => $width) {
+		expect(gexport_too_long_fields([$column => $save[$column] . 'x'] + $save))->toBe([$column => $width]);
+	}
 });
 
 it('reads the submitted FTP password on Cacti versions without secret fields', function () {
 	$GLOBALS['__test_request']['export_password'] = 'typed';
 
-	expect(gexport_submitted_password(9, 'gexport_test_no_such_reader'))->toBe('typed');
+	$stored = gexport_test_connection();
+
+	expect(gexport_submitted_password(gexport_test_connection(['export_host' => 'other.example.com']), $stored, 'gexport_test_no_such_reader'))->toBe('typed')
+		->and(gexport_password_required(gexport_test_connection(['export_host' => 'other.example.com', 'export_password' => '']), $stored, 'gexport_test_no_such_reader'))->toBeFalse();
 });
 
 it('connects with TLS for the FTPS method and with plain FTP only for FTP', function (string $type, string $expected) {
